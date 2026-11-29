@@ -16,6 +16,17 @@
 #       escritor del frame buffer y puerto del ARM), SIN el OPL4 (FM, PCM y wave_axi) y SIN el Y8950 (FM + ADPCM); del video se queda el compositor fijo en
 #       el modo 0 y el frame buffer del V9968. `define PERFIL_TR. Salidas con sufijo _tr y proyecto aparte (vivado_prj_tr). Ver docs/tecnica/15-perfil-tr.md.
 #
+#   vivado -mode batch -source build.tcl -tclargs bit zx     -> el PERFIL "ZX" (14/11/2026): el PL SIN el MSX, con un ZX Spectrum (48K/128K): fpga/zx/zx_spectrum.v +
+#       zx_video.v, top propio (fpga/zynq/top_zynq_zx.v: relojes, buzon, iosys del F12, puente HDMI y PS7) y `define PERFIL_ZX. La lista de fuentes parte de la del TR.
+#       Salidas con sufijo _zx y proyecto aparte (vivado_prj_zx); .xdc propio (top_zynq_zx.xdc). Las ROM (fpga/zx/rom/zx48.hex, zx128_0.hex, zx128_1.hex) se copian al run
+#       de sintesis (zx_rom/) para el $readmemh.
+#
+#   vivado -mode batch -source build.tcl -tclargs bit cpc    -> el PERFIL "CPC" (15/11/2026, rama de trabajo): el PL SIN el MSX, con un Amstrad CPC 6128: nucleo de Amstrad_MiSTer
+#       (fpga/cpc/mister: Gate Array, CRTC, PPI, AY, MMU y el Z80 T80pa) + fpga/cpc/cpc_machine.v + cpc_video.v, top propio (fpga/zynq/top_zynq_cpc.v) y `define PERFIL_CPC (bit 5 de MBOX+0xCC).
+#       Parte de la lista de fuentes del TR; en lugar del G80A y del YM2149 VHDL de la casa (que chocan por nombre con el T80 y el YM2149 del core) lleva los del core.
+#       Salidas con sufijo _cpc y proyecto aparte (vivado_prj_cpc); .xdc propio (top_zynq_cpc.xdc). Las ROM (fpga/cpc/rom/os6128.hex, basic11.hex, amsdos.hex; salen de
+#       fpga/cpc/tools/rom2hex.py) se copian al run de sintesis (cpc_rom/) para el $readmemh.
+#
 # Comparte fpga/src, v9968, video720, jtopl, opl3, G80A... con el Tang.
 # Lista de ficheros = la linea V9968 de fpga/build.tcl SIN lo especifico de Gowin
 # (gowin_pll*, pll_27/74/86/12, clockdiv, memory.v, fan_ctrl, ro_osc, wave_sdram,
@@ -26,7 +37,7 @@ set fpga [file normalize "$here/.."]
 cd $here
 set mode [expr {$argc > 0 ? [lindex $argv 0] : "bit"}]
 set perfil [expr {$argc > 1 ? [lindex $argv 1] : ""}]
-if {$perfil eq ""} { set sfx "" } elseif {$perfil eq "musica"} { set sfx "_musica" } elseif {$perfil eq "dual"} { set sfx "_dual" } elseif {$perfil eq "tr"} { set sfx "_tr" } elseif {$perfil eq "trv"} { set sfx "_trv" } else { puts "ERROR: perfil '$perfil' desconocido (solo: musica, dual, tr)"; exit 1 }
+if {$perfil eq ""} { set sfx "" } elseif {$perfil eq "musica"} { set sfx "_musica" } elseif {$perfil eq "dual"} { set sfx "_dual" } elseif {$perfil eq "tr"} { set sfx "_tr" } elseif {$perfil eq "trv"} { set sfx "_trv" } elseif {$perfil eq "zx"} { set sfx "_zx" } elseif {$perfil eq "cpc"} { set sfx "_cpc" } else { puts "ERROR: perfil '$perfil' desconocido (solo: musica, dual, tr, trv, zx, cpc)"; exit 1 }
 # BUILD_TAG = varias colocaciones en paralelo: proyecto y salidas aparte (sufijo _trv_a...); PLACE_DIR = directiva de place_design
 if {[info exists ::env(BUILD_TAG)] && $::env(BUILD_TAG) ne ""} { append sfx "_$::env(BUILD_TAG)" }
 puts "PERFIL = '$perfil'"
@@ -46,6 +57,9 @@ make_wrapper -files $bd -top
 add_files ./vivado_prj$sfx/msximus_zynq$sfx.srcs/sources_1/bd/ps7_bd/hdl/ps7_bd_wrapper.v
 
 # ---- RTL compartido (mismo orden que fpga/build.tcl) ----
+# perfil ZX: la lista de fuentes es la del TR (hasta `add_files $v`, $perfil vale "tr"); solo cambia el top y se anaden los dos modulos del Spectrum
+set perfil_real $perfil
+if {$perfil eq "zx" || $perfil eq "cpc"} { set perfil "tr" }
 set v {}
 # ---- V9990 (fpga/v9990): PAQUETES PRIMERO ----
 # El orden de compilacion es MANUAL (source_mgmt_mode DisplayOnly, mas abajo): el
@@ -110,13 +124,31 @@ lappend v $here/iosys_bl616_z.v $here/textdisp_z.v $here/osd_paleta.v $fpga/src/
 lappend v $here/gowin_dpb_menu.v      ;# RAM del menu inferible (tools/make_dpb_menu.py), en vez de la IP DPB
 foreach f {usb_hid_host.v usb_kbd_decode.v} { lappend v $fpga/src/usb_direct/$f }
 # ---- Zynq ----
-lappend v $here/gowin_prims.v $here/memory_axi.v $here/v9968_axi_backend.v $here/dbg_mailbox_axi.v
+lappend v $here/gowin_prims.v $here/memory_axi.v $here/v9968_axi_backend.v $here/dbg_mailbox_axi.v $here/tape_trap.v
 lappend v $here/sd_axi_proxy.v
 lappend v $here/wave_axi.v
 lappend v $here/vdp_trace.v
 if {$perfil eq "musica"} { lappend v $here/musica_sound.v }
+if {$perfil_real ne "zx" && $perfil_real ne "cpc"} { lappend v $here/midi_if.v $here/opll_cap.v }   ;# MIDI (docs/tecnica/18-midi.md); ni el ZX ni el CPC lo llevan
 if {$perfil eq "dual"} { lappend v $here/axi_arb2w.v $here/axi_rst_drain.v $here/dual_mute.v $here/msx_b.v $fpga/video720/bwin_fb.v }
-lappend v $here/top_zynq.v
+if {$perfil_real eq "zx"} {
+    foreach f {zx_spectrum.v zx_video.v} {
+        if {![file exists $fpga/zx/$f]} { puts "ERROR: perfil ZX: falta $fpga/zx/$f"; exit 1 }
+        lappend v $fpga/zx/$f
+    }
+    lappend v $here/top_zynq_zx.v
+} elseif {$perfil_real eq "cpc"} {
+    # nucleo de Amstrad_MiSTer (GPL v2+, ver fpga/cpc/mister/ORIGEN.txt) + lo propio del perfil
+    foreach f {mister/GA40010/rslatch.v mister/GA40010/casgen_sync.v mister/GA40010/syncgen_sync.v mister/GA40010/video.sv mister/GA40010/ga40010.sv
+               mister/UM6845R.v mister/i8255.v mister/YM2149.sv mister/Amstrad_MMU.v mister/Amstrad_motherboard.v mister/u765/u765.sv cpc_machine.v cpc_video.v cpc_fdd_axi.v} {
+        if {![file exists $fpga/cpc/$f]} { puts "ERROR: perfil CPC: falta $fpga/cpc/$f"; exit 1 }
+        lappend v $fpga/cpc/$f
+    }
+    lappend v $here/top_zynq_cpc.v
+} else {
+    lappend v $here/top_zynq.v
+}
+set perfil $perfil_real
 # V9990: orden de compilacion MANUAL = el de las listas (paquetes SV/VHDL delante).
 # Con el automatico, Vivado 2019.2 ponia los paquetes referenciados con `PKG::`
 # detras de sus usuarios. Las listas $v y $vh ya van en orden de dependencias.
@@ -134,6 +166,12 @@ if {$perfil eq "musica"} {
 } elseif {$perfil eq "trv"} {
     # perfil TRV (05/11/2026): el TR con V9990 y la megaram de 16 MB, sin Y8950
     set_property verilog_define {ZYNQ=1 PERFIL_TR=1 TR_V9990=1 NEO16_16M=1} [current_fileset]
+} elseif {$perfil eq "zx"} {
+    # perfil ZX (14/11/2026): el Spectrum en lugar del MSX (top_zynq_zx.v); PERFIL_ZX marca ademas el bit 4 de MBOX+0xCC (dbg_mailbox_axi.v)
+    set_property verilog_define {ZYNQ=1 PERFIL_ZX=1} [current_fileset]
+} elseif {$perfil eq "cpc"} {
+    # perfil CPC (15/11/2026): el CPC 6128 en lugar del MSX (top_zynq_cpc.v); PERFIL_CPC marca ademas el bit 5 de MBOX+0xCC (dbg_mailbox_axi.v)
+    set_property verilog_define {ZYNQ=1 PERFIL_CPC=1} [current_fileset]
 } elseif {$perfil eq "tr"} {
     # TR_DEBUG=1 en el entorno: trazadores, telemetria de tr_cpu y latencia de memory_axi (tools/trsnap, vdpsnap, live, medir_latencia). Sin el, la build de produccion
     if {[info exists ::env(TR_DEBUG)] && $::env(TR_DEBUG) eq "1"} { set_property verilog_define {ZYNQ=1 PERFIL_TR=1 TR_DEBUG=1} [current_fileset]; puts "TR_DEBUG: build de depuracion"
@@ -141,6 +179,10 @@ if {$perfil eq "musica"} {
 } else {
     set_property verilog_define {ZYNQ=1} [current_fileset]
 }
+# MIDI (16/11/2026, docs/tecnica/18-midi.md): midi_if.v + anillos del buzon en todos los perfiles MSX MENOS el Dual (decision del 16/11: el Dual va sin MIDI, no cabe), el ZX y el CPC (ni PERFIL_ZX ni PERFIL_CPC llevan los puertos mi_* del buzon). NO_MIDI=1 en el entorno = build sin MIDI (biseccion); DUAL_MIDI=1 = el Dual CON MIDI (MIDI_LITE; solo para medir)
+if {$perfil_real ne "zx" && $perfil_real ne "cpc" && !([info exists ::env(NO_MIDI)] && $::env(NO_MIDI) eq "1") && !($perfil_real eq "dual" && !([info exists ::env(DUAL_MIDI)] && $::env(DUAL_MIDI) eq "1"))} { set_property verilog_define [concat [get_property verilog_define [current_fileset]] MIDI_PL=1] [current_fileset]; puts "MIDI_PL: con MIDI" }
+# Dual: el perfil va al 99,95 % de slices y con el MIDI completo el colocador falla (faltan ~90 slices): solo el MC6850 (midi_if LITE). MIDI_FULL=1 en el entorno = MIDI completo (no cabe, solo para medir)
+if {$perfil_real eq "dual" && [string match "*MIDI_PL*" [get_property verilog_define [current_fileset]]] && !([info exists ::env(MIDI_FULL)] && $::env(MIDI_FULL) eq "1")} { set_property verilog_define [concat [get_property verilog_define [current_fileset]] MIDI_LITE=1] [current_fileset]; puts "MIDI_LITE: Dual, solo el MC6850" }
 # NEO16M=1 en el entorno: megaram de 16 MB y NEO-16 de 10 bits (NEO16_16M), en cualquier perfil. Solo medido, sin decidir (05/11)
 if {[info exists ::env(NEO16M)] && $::env(NEO16M) eq "1"} { set_property verilog_define [concat [get_property verilog_define [current_fileset]] NEO16_16M=1] [current_fileset]; puts "NEO16M: megaram de 16 MB" }
 # El build del Tang compila TODO como SystemVerilog (-verilog_std sysv2017) y hay
@@ -155,14 +197,46 @@ set fh [open $hook w]
 puts $fh {# generado por build.tcl: $readmemh con ruta relativa al run de sintesis}
 puts $fh "file mkdir src/usb_direct"
 puts $fh "file copy -force {$fpga/src/usb_direct/usb_hid_host_rom.hex} src/usb_direct/usb_hid_host_rom.hex"
+if {$perfil eq "zx"} {
+    # perfil ZX: zx_spectrum hace $readmemh("zx_rom/zx48.hex"...) con ruta relativa al run de sintesis (como usb_hid_host_rom.hex)
+    set zx_roms {zx48.hex zx128_0.hex zx128_1.hex}
+    puts $fh "file mkdir zx_rom"
+    foreach r $zx_roms {
+        puts $fh "if {!\[file exists {$fpga/zx/rom/$r}\]} { error {perfil ZX: falta la ROM $fpga/zx/rom/$r (16 KB, un byte hex por linea)} }"
+        puts $fh "file copy -force {$fpga/zx/rom/$r} zx_rom/$r"
+    }
+    # sin ROM la sintesis saldria con la memoria vacia: se avisa ya, antes de lanzar nada (en elab no hace falta)
+    if {$mode ne "elab"} {
+        foreach r $zx_roms { if {![file exists $fpga/zx/rom/$r]} { puts "ERROR: perfil ZX: falta la ROM $fpga/zx/rom/$r"; exit 1 } }
+    }
+}
+if {$perfil eq "cpc"} {
+    # perfil CPC: cpc_machine hace $readmemh("cpc_rom/os6128.hex"...) con ruta relativa al run de sintesis (como usb_hid_host_rom.hex). amsdos.hex lo lee con WITH_AMSDOS = 1 (top_zynq_cpc.v lo pone)
+    set cpc_roms {os6128.hex basic11.hex amsdos.hex}
+    puts $fh "file mkdir cpc_rom"
+    foreach r $cpc_roms {
+        puts $fh "if {!\[file exists {$fpga/cpc/rom/$r}\]} { error {perfil CPC: falta la ROM $fpga/cpc/rom/$r (16 KB, un byte hex por linea; sale de fpga/cpc/tools/rom2hex.py boot.rom fpga/cpc/rom)} }"
+        puts $fh "file copy -force {$fpga/cpc/rom/$r} cpc_rom/$r"
+    }
+    # sin ROM la sintesis saldria con la memoria vacia: se avisa ya, antes de lanzar nada (en elab no hace falta)
+    if {$mode ne "elab"} {
+        foreach r $cpc_roms { if {![file exists $fpga/cpc/rom/$r]} { puts "ERROR: perfil CPC: falta la ROM $fpga/cpc/rom/$r"; exit 1 } }
+    }
+}
 close $fh
 set_property STEPS.SYNTH_DESIGN.TCL.PRE $hook [get_runs synth_1]
 
 # VHDL en orden de dependencias (source_mgmt_mode DisplayOnly): los paquetes
 # (vdp_package, T80_Pack) delante de quien los usa.
 set vh [list $fpga/tn_vdp_v3_v9958/src/vdp/vdp_package.vhd]
+if {$perfil eq "cpc"} {
+    # perfil CPC: el T80 del core (T80pa con carga de registros) en lugar del G80A, y el YM2149 del core (SystemVerilog, mister/YM2149.sv) en lugar del VHDL de la casa: los nombres chocan
+    foreach f {T80_Pack.vhd T80_Reg.vhd T80_ALU.vhd T80_MCode.vhd T80.vhd T80pa.vhd} { lappend vh $fpga/cpc/mister/T80/$f }
+} else {
 foreach f {t80_pack.vhd T80s.vhd g80a.vhd t80.vhd t80_alu.vhd t80_mcode.vhd t80_reg.vhd} { lappend vh $fpga/G80A/$f }
-lappend vh $fpga/PSG_YM2149/YM2149.vhdl $fpga/denoise/denoise.vhd $fpga/monostable/monostable.vhd
+lappend vh $fpga/PSG_YM2149/YM2149.vhdl
+}
+lappend vh $fpga/denoise/denoise.vhd $fpga/monostable/monostable.vhd
 foreach f {fifo.vhd lpf.vhd swioports.vhd uart_lite.vhd wifi_lite.vhd} { lappend vh $fpga/src/ocm/$f }
 lappend vh $fpga/src/usb/usb_keyboard_msx.vhd $fpga/tn_vdp_v3_v9958/src/ram.vhd
 # swioports.vhd hace "use work.vdp_package.all" (del VDP clasico). Gowin tolera
@@ -170,7 +244,13 @@ lappend vh $fpga/src/usb/usb_keyboard_msx.vhd $fpga/tn_vdp_v3_v9958/src/ram.vhd
 # (vdp_package.vhd va el PRIMERO de $vh, arriba).
 add_files $vh
 
-add_files -fileset constrs_1 $here/top_zynq.xdc
+if {$perfil eq "zx"} {
+    add_files -fileset constrs_1 $here/top_zynq_zx.xdc    ;# solo los relojes del top ZX (sin 108/135/37,5/43/12)
+} elseif {$perfil eq "cpc"} {
+    add_files -fileset constrs_1 $here/top_zynq_cpc.xdc   ;# los mismos relojes que el ZX
+} else {
+    add_files -fileset constrs_1 $here/top_zynq.xdc
+}
 add_files -fileset constrs_1 $here/top_zynq_esp.xdc
 add_files -fileset constrs_1 $here/top_zynq_oled.xdc
 if {$perfil eq "tr" || $perfil eq "trv"} { add_files -fileset constrs_1 $here/top_zynq_tr.xdc }   ;# multiciclo 2 dentro del R800 (habilitador de 21,477 MHz)

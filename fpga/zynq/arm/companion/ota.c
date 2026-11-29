@@ -76,7 +76,10 @@
 #define OTA_UDP          9474U
 #define OTA_UA           "MSXimus-Z/OTA"
 #define OTA_INTENTOS     3U
-#define MAX_PERF         6U                          /* lineas perfil= que se leen: los huecos de la tarjeta (MXPF_MAX_PERF) */
+/* lineas perfil= que se leen (24/11/2026, Hito 0 del estudio de perfiles): el catalogo del servidor, NO los huecos de la tarjeta
+ * (MXPF_MAX_PERF = 6, que no cambia). La cola de descargas pcola es una mascara u32: MAX_PERF no puede pasar de 32. */
+#define MAX_PERF         24U
+typedef char max_perf_cabe_en_pcola[(MAX_PERF <= 32U) ? 1 : -1];
 #define PERF_MAX_MXP     0x00380200U                 /* un .mxp: 3,5 MB de contenido + 512 de cabecera (mxpf.c: MX_MAXPAY) */
 
 #define SLOT_B           0x00800000U
@@ -137,12 +140,19 @@ static struct {
 #define IMGSEL (mf.img[mf.sel])
 static char reg_var[16];
 static u32 conf_t, conf_z80, conf_vivo, t_arranque;
+static u8  conf_nomsx;                               /* perfil_no_msx() en la ultima muestra de confirmar_poll */
+static u8  reg_nueva;                                /* 16/11/2026: el registro se ha escrito en ESTA sesion (instalar): es de una imagen que aun no ha arrancado; la confirma ella, no esta */
 /* descarga de perfiles (31/10): pst 0 reposo, 1 bajando (el cliente HTTP es nuestro), 2 instalando en la TF1 (bloqueante, dentro de
- * una sola llamada). pcola: los que faltan por bajar (bit i = mf.perf[i]). pres: el resultado que ve la pagina Perfiles. */
-static u8  pst, pcur, pcola, pres, pn_ok, pnuevo;
+ * una sola llamada). pcola: los que faltan por bajar (bit i = mf.perf[i]; u32 desde el 24/11/2026: con u8, (u8)(1U << 8) = 0 y el 9.o se
+ * perdia sin aviso). pres: el resultado que ve la pagina Perfiles. plibs/pn_libs: los perfiles (de otro id que el instalado) que
+ * mxpf_instala libero en esta cola para hacer sitio, sin repetir; los que se vuelven a instalar en la misma cola no cuentan (se miran al
+ * leerlos, ota_perfil_liberados). pquit: el del mismo id que se saco de la tarjeta llena y cuya instalacion fallo despues. pllenos: alguno
+ * de la cola dio MXPF_E_LLENO (la cola sigue con los demas). */
+static u8  pst, pcur, pres, pn_ok, pnuevo, pn_libs, pllenos;
+static u32 pcola;
 static int pcod;
 static u32 plen, pt0;
-static char pmsg[48], pid[9];
+static char pmsg[48], pid[9], pquit[9], plibs[MXPF_MAX_PERF][9];
 
 /* ---- utilidades (sin newlib: memcpy de newlib y memoria strongly-ordered no se llevan) ---------------------------- */
 static u32 slen(const char *s) { u32 n = 0; while (s[n]) n++; return n; }
@@ -380,16 +390,26 @@ void ota_arranque(void)
 }
 
 /* ---- confirmacion de la B: el MSX lee la tarjeta (o 20 s de Z80 vivo sin tarjeta) -------------------------------- */
+/* 15/11/2026, perfil ZX Spectrum: su PL no tiene proxy de SD (n_rd no sube nunca) ni cache de la RAM del Z80 (+0x48 y +0x4C a 0), asi que
+ * una B recien grabada que arrancase con el ZX "al encender" no se confirmaba jamas y al apagar se volvia a la A. Con el ZX la senal de vida
+ * son los cuadros del Spectrum (MBOX+0x64 [7:0], zx_spectrum.v: parados en reset y con el panel F12 abierto): 20 s seguidos avanzando.
+ * Con cualquier otro perfil (nomsx = 0) las dos condiciones son las de siempre.
+ * 16/11/2026: lo mismo para el perfil CPC (rama feature/perfil-cpc), que marca MBOX+0xCC bit 5 y publica sus cuadros en MBOX+0x64 [7:0]
+ * como el ZX: perfil_no_msx() = bit 4 o bit 5. */
+extern int perfil_no_msx(void);                      /* zx.c: el PL que corre es el perfil ZX Spectrum o el CPC (MBOX+0xCC bits 4 y 5) */
 static void confirmar_poll(void)
 {
     volatile u32 *sb = (volatile u32 *)SDBOX, *tel = (volatile u32 *)(MBOX + 0x40U);
     u32 now = sys_now(), z;
-    if (!en_b || !reg_ok || reg_conf || st == O_GRABA || now - conf_t < 1000U) return;
+    int nomsx;
+    if (!en_b || !reg_ok || reg_conf || reg_nueva || st == O_GRABA || now - conf_t < 1000U) return;
     conf_t = now;
-    z = tel[2] + tel[3];                             /* aciertos + fallos de la cache de la RAM del Z80 */
+    nomsx = perfil_no_msx();
+    if (nomsx != conf_nomsx) { conf_nomsx = (u8)nomsx; conf_vivo = 0U; }   /* otro perfil: la cuenta de segundos de vida empieza de cero (la senal es otra) */
+    z = nomsx ? (tel[9] & 0xFFU) : tel[2] + tel[3];  /* MSX: aciertos + fallos de la cache de la RAM del Z80; ZX / CPC: cuadros de la maquina (el CPC los publica en MBOX+0x64 [7:0], cpc_machine.v) */
     conf_vivo = (z != conf_z80) ? conf_vivo + 1U : 0U;
     conf_z80 = z;
-    if (((sb[1] & 1U) && sb[8] > 0U && now - t_arranque > 5000U) || (!(sb[1] & 1U) && conf_vivo >= 20U)) {
+    if (((sb[1] & 1U) && sb[8] > 0U && now - t_arranque > 5000U) || ((nomsx || !(sb[1] & 1U)) && conf_vivo >= 20U)) {
         prog_byte(REG_ADDR + R_OK, 0x00);
         reg_leer();
         log_str(reg_conf ? "ota: B confirmada\n" : "ota: B sin poder confirmar\n");
@@ -830,9 +850,16 @@ static int nombre_car(char c) { return (c >= '0' && c <= '9') || (c >= 'A' && c 
  * (con aviso en el log): no puede dejar sin actualizar el sistema. La serie tiene que ser la del manifiesto. */
 static void perfil_nuevo(const char *s)
 {
-    perf_t *q = &mf.perf[mf.np];
+    perf_t *q;
     u32 n = 0, i;
-    if (mf.np >= MAX_PERF) return;
+    if (mf.np >= MAX_PERF) {                          /* 24/11/2026: antes se descartaba sin decir nada */
+        char id[9];
+        while (n < 8U && s[n] && s[n] != ' ' && s[n] != '\n') { id[n] = s[n]; n++; }
+        id[n] = 0;
+        log_str("ota: mas de "); log_dec(MAX_PERF); log_str(" lineas perfil=: se descarta "); log_str(id); log_str("\n");
+        return;
+    }
+    q = &mf.perf[mf.np];
     while (n < 8U && ((*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '_' || *s == '-')) q->p.id[n++] = *s++;
     if (!n || *s++ != ' ') goto mal;
     q->p.id[n] = 0;
@@ -1033,6 +1060,7 @@ static void graba_poll(void)
             qspi_wait();
             reg_leer();
             if (!reg_ok || reg_serie != mf.serie) { set_msg(T("Error al grabar la QSPI", "Flash write error")); st = O_ERROR; return; }
+            reg_nueva = 1;                           /* estando ya en la B, confirmar_poll no puede dar por buena la imagen recien grabada: aun no ha arrancado nunca */
             log_str("ota: "); log_str(mf.version); log_str(" instalada en la ranura B\n");
             st = O_LISTA; msg[0] = 0; sucio = 1;
             break;
@@ -1259,7 +1287,30 @@ int ota_perfil_resultado(int *codigo, int *n_ok, const char **id_o_texto)
     *id_o_texto = pres == 1 ? pid : pmsg;
     return pres;
 }
-void ota_perfil_olvida(void) { if (!pst) { pres = 0; pmsg[0] = 0; pn_ok = 0; sucio = 1; } }
+void ota_perfil_olvida(void) { if (!pst) { pres = 0; pmsg[0] = 0; pn_ok = 0; pn_libs = 0; pquit[0] = 0; sucio = 1; } }
+
+static int en_tarjeta(const char *id)
+{
+    const mxpf_info_t *in = mxpf_estado();
+    int j;
+    if (in->estado != MXS_OK) return 0;
+    for (j = 0; j < (int)in->n; j++) if (igual(in->p[j].id, id)) return 1;
+    return 0;
+}
+
+/* 24/11/2026: cuantos perfiles (de otro id que el instalado) libero la ultima descarga para hacer sitio y siguen fuera de la tarjeta, y el
+ * ultimo de ellos. Se cuenta al leerlo: si la misma cola libero DUAL (de una serie vieja) para MUSICA y luego reinstalo DUAL, DUAL no cuenta */
+int ota_perfil_liberados(const char **id)
+{
+    int k, n = 0;
+    *id = "";
+    for (k = 0; k < (int)pn_libs; k++) if (!en_tarjeta(plibs[k])) { *id = plibs[k]; n++; }
+    return n;
+}
+
+/* revision del Hito 0: el perfil que la ultima descarga saco de la tarjeta llena para reemplazarlo por el mismo id y cuya instalacion fallo
+ * despues: ya no esta y hay que bajarlo otra vez ("" = ninguno) */
+const char *ota_perfil_quitado(void) { return (pquit[0] && !en_tarjeta(pquit)) ? pquit : ""; }
 
 static void perfil_fin(u8 res, int cod, const char *texto)
 {
@@ -1289,8 +1340,13 @@ static void perfil_siguiente(void)
 {
     u32 k;
     for (k = 0; k < mf.np && !(pcola & (1U << k)); k++) { }
-    if (k >= mf.np) { perfil_fin(pn_ok ? 1 : 0, 0, 0); return; }
-    pcola &= (u8)~(1U << k);
+    if (k >= mf.np) {                                 /* fin de la cola: si no se instalo ninguno y alguno no cupo, se dice "No queda hueco" */
+        if (pn_ok) perfil_fin(1, 0, 0);
+        else if (pllenos) perfil_fin(2, MXPF_E_LLENO, 0);
+        else perfil_fin(0, 0, 0);
+        return;
+    }
+    pcola &= ~(1U << k);
     perfil_inicia(k);
 }
 
@@ -1328,6 +1384,22 @@ static void perfil_bajado(void)                       /* H_HECHO: comprobar, pas
     pst = 2;
     r = mxpf_instala((const u8 *)(uintptr_t)PF_DATOS, plen);
     pst = 1;
+    if (mxpf_liberado()[0] && !igual(mxpf_liberado(), q->p.id)) {   /* libero otro perfil para hacer sitio (aunque luego fallara): la pagina lo dice */
+        int k, ya = 0;
+        for (k = 0; k < (int)pn_libs; k++) ya |= igual(plibs[k], mxpf_liberado());
+        if (!ya && pn_libs < MXPF_MAX_PERF) scpy(plibs[pn_libs++], mxpf_liberado(), sizeof plibs[0]);
+        log_str("ota: para hacer sitio se ha liberado "); log_str(mxpf_liberado()); log_str("\n");
+    }
+    if (r != MXPF_OK && mxpf_liberado()[0] && igual(mxpf_liberado(), q->p.id)) {   /* el viejo ya salio del directorio y el nuevo no entro */
+        scpy(pquit, q->p.id, sizeof pquit);
+        log_str("ota: "); log_str(q->p.id); log_str(" se ha quitado de la tarjeta y no se ha instalado: hay que bajarlo otra vez\n");
+    }
+    if (r == MXPF_E_LLENO) {                          /* no ha escrito nada: los demas de la cola pueden caber (defensa: cola_todos ya lo evita); al final, perfil_siguiente */
+        log_str("ota: "); log_str(q->p.id); log_str(" no cabe en la tarjeta: sigo con los demas\n");
+        pllenos = 1;
+        perfil_siguiente();
+        return;
+    }
     if (r != MXPF_OK) { log_str("ota: perfil no instalado: "); log_str(mxpf_err_es(r)); log_str("\n"); perfil_fin(2, r, 0); return; }
     scpy(pid, q->p.id, sizeof pid);
     pn_ok++;
@@ -1343,11 +1415,56 @@ static void pdl_poll(void)
     else if (h.st == H_HECHO) { h.st = H_LIBRE; perfil_bajado(); }
 }
 
-/* i >= 0: ese perfil (aunque este al dia: reinstalar); i < 0: todos los que falten o esten viejos. 0 = no empieza (ota_perfil_resultado dice por que) */
+/* 24/11/2026 (Hito 0): la cola de "todos" (tecla A y la descarga tras preparar la tarjeta), sin acabar en "No queda hueco". Con mas perfiles
+ * en el servidor que huecos en la tarjeta (MSX2PP el 7.o), meterlos todos dejaba la cola cortada a medias por MXPF_E_LLENO.
+ *  - Los que ya estan en la tarjeta y no al dia van si mxpf_hay_sitio(id) lo dice AHORA: se reemplazan a si mismos (hueco libre, uno de
+ *    otra serie o victima() del mismo id) y no cambian la ocupacion, asi que lo que vale al empezar vale al llegarles el turno. No van el
+ *    que corre sin hueco libre ni perfil de otra serie que liberar, ni ninguno con la serie desconocida (JTAG) y la tarjeta llena: se
+ *    bajarian enteros para acabar en MXPF_E_LLENO (revision del Hito 0).
+ *  - Los nuevos (OPS_NO), en el orden del manifiesto, solo mientras quede sitio AL FINAL: huecos - los que se quedan tal cual (los que no
+ *    estan en la cola y victima() no puede sacar: de la serie actual o el que corre; con serie desconocida, todos) - los de la cola.
+ *  - Si en la cola va el perfil que corre (victima() no lo saca: necesita un hueco o un perfil de otra serie en el momento) o no se sabe la
+ *    serie (JTAG: victima() no saca nada), se guarda un hueco de reserva: asi en cada paso hay un hueco libre o uno que liberar.
+ * *falta = 1 si algun perfil que hacia falta no ha cabido. */
+static u32 cola_todos(int *falta)
+{
+    const mxpf_info_t *in = mxpf_estado();
+    const char *act = mxpf_id_activo();
+    u32 s = ota_serie(), cola = 0, k;
+    int j, fijos = 0, encola = 0, reserva = 0, cap;
+    *falta = 0;
+    for (k = 0; k < mf.np; k++) {
+        int e = ota_perfil_estado((int)k);
+        if (e != OPS_OTRA_SERIE && e != OPS_OTRA_VERSION) continue;
+        if (!mxpf_hay_sitio(mf.perf[k].p.id)) {
+            *falta = 1; log_str("ota: "); log_str(mf.perf[k].p.id); log_str(" no cabe en la tarjeta (no hay hueco ni perfil que liberar): no se baja\n");
+            continue;
+        }
+        cola |= 1U << k; encola++;
+        if (igual(mf.perf[k].p.id, act)) reserva = 1;
+    }
+    if (s == 0U && cola) reserva = 1;
+    for (j = 0; j < (int)in->n; j++) {
+        const mxpf_perfil *e = &in->p[j];
+        int va = 0;
+        for (k = 0; k < mf.np && !va; k++) va = (cola & (1U << k)) && igual(mf.perf[k].p.id, e->id);
+        if (!va && (s == 0U || e->serie == s || igual(e->id, act))) fijos++;
+    }
+    cap = (int)in->huecos - fijos - encola - reserva;
+    for (k = 0; k < mf.np; k++) {
+        if (ota_perfil_estado((int)k) != OPS_NO) continue;
+        if (cap > 0) { cola |= 1U << k; cap--; }
+        else { *falta = 1; log_str("ota: "); log_str(mf.perf[k].p.id); log_str(" no cabe en la tarjeta: no se baja\n"); }
+    }
+    return cola;
+}
+
+/* i >= 0: ese perfil (aunque este al dia: reinstalar); i < 0: todos los que falten o esten viejos (y quepan). 0 = no empieza (ota_perfil_resultado dice por que) */
 int ota_perfil_baja(int i)
 {
-    u32 k;
     const mxpf_info_t *in;
+    u32 cola;
+    int falta = 0;
     if (!perfiles_listo() || ota_ocupada() || pst) return 0;
     if (!ota_perfiles_descargables()) { perfil_fin(3, 0, T("Instala antes la versión nueva del sistema", "Install the new system version first")); return 0; }
     in = mxpf_monta();
@@ -1355,11 +1472,17 @@ int ota_perfil_baja(int i)
         perfil_fin(2, in->estado == MXS_SIN_PARTICION ? MXPF_E_SINPART : in->estado == MXS_DANADA ? MXPF_E_DIR : MXPF_E_TARJETA, 0);
         return 0;
     }
-    if (in->libres == 0) { perfil_fin(2, MXPF_E_LLENO, 0); return 0; }   /* instalar (tambien reemplazar) necesita un hueco libre: antes de bajar 1,3 MB */
-    pcola = 0; pn_ok = 0; pnuevo = 1;
-    if (i < 0) { for (k = 0; k < mf.np; k++) if (ota_perfil_estado((int)k) != OPS_AL_DIA) pcola |= (u8)(1U << k); }
-    else if ((u32)i < mf.np) pcola = (u8)(1U << i);
-    if (!pcola) { perfil_fin(0, 0, 0); return 0; }
+    if (i >= 0) {
+        if ((u32)i >= mf.np) { perfil_fin(0, 0, 0); return 0; }
+        /* antes de bajar 1,3 MB: un hueco libre o uno que liberar. Si ya esta en la tarjeta, el del mismo id vale (se reemplaza a si mismo,
+         * tambien con la tarjeta 6/6 de la serie actual), salvo que sea el que corre */
+        if (!mxpf_hay_sitio(ota_perfil_estado(i) != OPS_NO ? mf.perf[i].p.id : 0)) { perfil_fin(2, MXPF_E_LLENO, 0); return 0; }
+        cola = 1U << i;
+    } else {
+        cola = cola_todos(&falta);
+        if (!cola) { perfil_fin(falta ? 2 : 0, falta ? MXPF_E_LLENO : 0, 0); return 0; }
+    }
+    pcola = cola; pn_ok = 0; pn_libs = 0; pquit[0] = 0; pllenos = 0; pnuevo = 1;
     perfil_siguiente();
     return pst != 0;
 }

@@ -53,6 +53,8 @@ vivado -mode batch -source build.tcl -tclargs bit   # unos 15 min -> msximus_zyn
 
 `… bit trv` construye el perfil **TRV** (capítulo [15](15-perfil-tr.md), sección 30): el TR con V9990 y megaram de 16 MB, sin Y8950. Salidas con sufijo `_trv`. `BUILD_TAG` y `PLACE_DIR` en el entorno lanzan varias colocaciones en paralelo (`BUILD_TAG=a` da el proyecto `vivado_prj_trv_a`), y `NEO16M=1` activa los 16 MB en cualquier perfil.
 
+`… bit zx` construye el perfil **ZX** (desde la Z1.4.11; capítulo [16](16-perfil-zx.md)): el PL **sin el MSX**, con un ZX Spectrum 48K / 128K (`fpga/zx/zx_spectrum.v` y `zx_video.v`) y un top propio (`fpga/zynq/top_zynq_zx.v`, con su `top_zynq_zx.xdc`). Fija `PERFIL_ZX`, parte de la lista de fuentes del TR, usa sufijo y proyecto `_zx` (`vivado_prj_zx`, `msximus_zynq_zx.bit`) y necesita las tres ROM del Spectrum en `fpga/zx/rom/` (no están en el repositorio: capítulo 16, apartado 8); sin ellas se detiene antes de sintetizar.
+
 ### Qué se mira al acabar
 
 | Informe | Qué mirar | Valores de la Z1.3.1 |
@@ -108,7 +110,7 @@ python tools/hacer_packs.py         # los packs de BIOS
 
 ```
 cd fpga/zynq/arm/boot
-OTA_VERSION=Z1.4.9 OTA_SERIE=2026111301 ./make_boot.sh [pack.bin] [yrw801.rom]
+OTA_VERSION=Z1.4.11 OTA_SERIE=2026111501 ./make_boot.sh [pack.bin] [yrw801.rom]
 ```
 
 Sin argumentos usa el pack de Nextor 2.1.4 en castellano y la `yrw801.rom` de `packs/zynq/` del repositorio privado de BIOS (`MSXIMUS_BIOS_PRIV`, por defecto `../../../../../bios-msxnano-msximus`). Sin acceso a él, hay que darle los dos ficheros: se sacan de un `BOOT.bin` publicado con `python extraer_de_boot.py BOOT_<versión>_<variante>.bin <carpeta>` (en una carpeta que no sea la de `make_boot.sh`, que copia aquí el pack y la ROM de ondas con esos mismos nombres) y se pasan como `./make_boot.sh <carpeta>/pack.bin <carpeta>/yrw801.rom`. La ROM de ondas puede ser también un fichero de 2 MB a ceros. Comprueba que existen `fsbl.elf`, `companion.elf`, el bitstream (`fpga/zynq/msximus_zynq.bit`), el pack y la ROM de ondas; genera `boot.bif` y llama a `bootgen`. El orden de las particiones es el del `.bif`, y el bitstream tiene que ir justo detrás del FSBL:

@@ -33,6 +33,7 @@ extern u64 gt_now(void);
 extern int  cfg_perfil_arranque(char id[9]);              /* qspi_cfg.c: 1 = hay perfil al arrancar (su id); 0 = ninguno */
 extern int  cfg_perfil_fija(const char *id);              /* id vacio o 0 = ninguno. 1 = guardado */
 extern void net_ip(u8 ip[4]);                             /* net.c: la IP del cable (0.0.0.0 = sin cable) */
+extern int  perfil_no_msx(void);                          /* zx.c: el PL es el perfil ZX Spectrum o el CPC (+0xCC bits 4 y 5) */
 #define PF   C_NOCHE
 
 enum { A_NADA = 0, A_BORRAR, A_PREPARAR, A_PERFIL1, A_BORRAR_TARJETA };
@@ -40,6 +41,8 @@ enum { V_TARJETA = 0, V_SERVIDOR };
 
 static int sel;                                   /* vista tarjeta: 0 = perfil 1; 1.. = instalados */
 static int ssel;                                  /* vista servidor: 0.. = lineas perfil= del manifiesto */
+static int soff;                                  /* vista servidor: la primera linea a la vista (24/11/2026: la lista se desplaza) */
+#define SRV_FILAS 7                               /* filas 8 a 14 de la lista del servidor; la 15 es la de «Elegido» */
 static u8  vista, armado, sucio = 1, msg_ok;
 static u64 t_armado;
 static char msg[96];
@@ -62,7 +65,39 @@ const char *perfil_nombre(const char *id)
     if (igual(id, "DUAL")) return "Dual";
     if (igual(id, "TR")) return "Turbo R";
     if (igual(id, "TRV")) return "TR V9990";
+    if (igual(id, "ZX")) return "Spectrum";           /* 8 columnas como mucho: es lo que cabe en las listas */
+    if (igual(id, "CPC")) return "Amstrad";
+    if (igual(id, "MSX2PP")) return "MSX2++";         /* 24/11/2026: el "+" esta en la fuente del OSD (font.vh, ASCII 0x2B) */
     return id;
+}
+
+/* 24/11/2026: «Se liberó Turbo R para hacer sitio.» (n = 1) o «Se liberaron 2 perfiles para hacer sitio.»: lo que dicen la vista del
+ * servidor y la instalacion desde la TF2 cuando mxpf_instala tuvo que sacar un perfil (de otro id) de la tarjeta llena.
+ * modo (bits): PL_CORTO, sin "para hacer sitio" (cabe en una fila de 26 columnas, debajo de un error). PL_QUITADO: el perfil id (el mismo
+ * que se instalaba) salio de la tarjeta y la instalacion fallo despues: «Turbo R ya no está en la tarjeta.» (con PL_CORTO, «Turbo R ya no
+ * está.»); n no cuenta */
+void perfiles_liberado_txt(char *d, u32 cap, const char *id, int n, int modo)
+{
+    char t[16], *q;
+    const char *s;
+    u32 i = 0;
+    int corto = (modo & PL_CORTO) != 0;
+    if (!cap) return;
+    if (modo & PL_QUITADO) {
+        for (s = perfil_nombre(id); *s && i + 1U < cap; ) d[i++] = *s++;
+        for (s = corto ? T(" ya no está.", " is gone.") : T(" ya no está en la tarjeta.", " is no longer on the card."); *s && i + 1U < cap; ) d[i++] = *s++;
+    } else if (n > 1) {
+        q = osd_num(t, (u32)n); *q = 0;
+        for (s = T("Se liberaron ", ""); *s && i + 1U < cap; ) d[i++] = *s++;
+        for (s = t; *s && i + 1U < cap; ) d[i++] = *s++;
+        for (s = corto ? T(" perfiles.", " profiles removed.") : T(" perfiles para hacer sitio.", " profiles were removed to make room.");
+             *s && i + 1U < cap; ) d[i++] = *s++;
+    } else {
+        for (s = T("Se liberó ", ""); *s && i + 1U < cap; ) d[i++] = *s++;
+        for (s = perfil_nombre(id); *s && i + 1U < cap; ) d[i++] = *s++;
+        for (s = corto ? T(".", " was removed.") : T(" para hacer sitio.", " was removed to make room."); *s && i + 1U < cap; ) d[i++] = *s++;
+    }
+    d[i] = 0;
 }
 
 /* texto de un codigo de error de mxpf.c */
@@ -127,7 +162,7 @@ void perfiles_abre(void)
     auto_bajar = 0;
     refresca();
     in = mxpf_estado();
-    vista = V_TARJETA; sel = 0; ssel = 0; armado = A_NADA; msg[0] = 0; sucio = 1;
+    vista = V_TARJETA; sel = 0; ssel = 0; soff = 0; armado = A_NADA; msg[0] = 0; sucio = 1;
     lee_boot();
     if (a && in->estado == MXS_OK) {                          /* el cursor, sobre el que corre ahora */
         for (i = 0; i < in->n; i++) if (igual(in->p[i].id, a->id)) sel = i + 1;
@@ -187,6 +222,7 @@ static void ejecuta(void)
     int r = 0, k;
     armado = A_NADA;
     if (que == A_BORRAR) {
+        if (ota_perfil_en_curso()) { pon(T("Hay una descarga en curso: espera a que acabe", "A download is running: wait for it to finish"), 0); return; }
         if (sel < 1 || sel > n_perfiles()) { pon(error_txt(MXPF_E_NOEXISTE), 0); return; }
         for (k = 0; k < 9; k++) id[k] = in->p[sel - 1].id[k];
         r = mxpf_borra(id);
@@ -204,7 +240,7 @@ static void ejecuta(void)
             u8 ip[4];
             net_ip(ip);
             if (ip[0] && !ota_ocupada()) {                    /* con cable: busca y baja los perfiles solo (se ve en la vista del servidor) */
-                auto_bajar = 1; vista = V_SERVIDOR; ssel = 0;
+                auto_bajar = 1; vista = V_SERVIDOR; ssel = 0; soff = 0;
                 ota_perfil_olvida(); (void)ota_busca(0);
             }
         }
@@ -288,9 +324,9 @@ static void tecla_servidor(u8 u)
             if (n && !ota_perfil_en_curso()) { ota_perfil_olvida(); (void)ota_perfil_baja(-1); }
             break;
         case 0x18: case 0x15:                                  /* U o R: buscar otra vez (corta la que este en marcha, 11/11/2026) */
-            ota_perfil_olvida(); (void)mxpf_monta(); (void)ota_busca(0); ssel = 0;
+            ota_perfil_olvida(); (void)mxpf_monta(); (void)ota_busca(0); ssel = 0; soff = 0;
             break;
-        case 0x05: ota_perfil_olvida(); (void)ota_busca(1); ssel = 0; break;   /* B: el otro canal, y busca (aunque estuviera buscando) */
+        case 0x05: ota_perfil_olvida(); (void)ota_busca(1); ssel = 0; soff = 0; break;   /* B: el otro canal, y busca (aunque estuviera buscando) */
         case 0x17: tecla_preparar(); break;
         case 0x16: case 0x29: vista = V_TARJETA; ota_perfil_olvida(); refresca(); break;   /* S o ESC: la tarjeta */
         default: break;
@@ -318,8 +354,9 @@ void perfiles_tecla(u8 u)
                 else arma(A_PERFIL1);
             } else carga_elegido();
             break;
-        case 0x07:                                             /* D */
-            if (sel >= 1 && sel <= n) arma(A_BORRAR); else pon(T("Elige un perfil instalado", "Pick an installed profile"), 0);
+        case 0x07:                                             /* D (24/11/2026: no con una descarga en curso: la cola cuenta con lo que hay en la tarjeta) */
+            if (ota_perfil_en_curso()) pon(T("Hay una descarga en curso: espera a que acabe", "A download is running: wait for it to finish"), 0);
+            else if (sel >= 1 && sel <= n) arma(A_BORRAR); else pon(T("Elige un perfil instalado", "Pick an installed profile"), 0);
             break;
         case 0x04: fija_arranque(); break;                     /* A */
         case 0x16:                                             /* S: el servidor */
@@ -620,7 +657,7 @@ static void pagina_tarjeta(osd_pag p)
             x = osd_boton(p, x, 26, PF, C_AMARILLO, "B", T("Convertir", "Convert"));
         (void)osd_boton(p, x, 26, PF, C_GRIS_CL, "ESC", T("Volver", "Back"));
     }
-    osd_txt(p, 1, 27, OSD_A(PF, C_GRIS), T("El MSX está en pausa.", "The MSX is paused."));
+    osd_txt(p, 1, 27, OSD_A(PF, C_GRIS), perfil_no_msx() ? T("La máquina está en pausa.", "The machine is paused.") : T("El MSX está en pausa.", "The MSX is paused."));
 }
 
 /* ---- la vista del servidor ------------------------------------------------------------------------------------------- */
@@ -641,6 +678,24 @@ static const char *estado_txt(int s, u8 *color)
         case OPS_OTRA_SERIE:   *color = C_NARANJA; return T("serie", "series");
         case OPS_OTRA_VERSION: *color = C_NARANJA; return T("versión", "version");
         default:               *color = C_CIAN;    return T("nuevo", "new");
+    }
+}
+
+/* 24/11/2026: «Se liberó X» cuando la descarga tuvo que sacar un perfil de la tarjeta (llena) para hacer sitio. Mismo texto que
+ * perfiles_liberado_txt (TF2). Revision del Hito 0: de la fila y a la y_max; con una sola fila, el texto corto (el largo se cortaba sin
+ * aviso). Antes, si la instalacion fallo despues de sacar de la tarjeta el perfil del mismo id, «X ya no está en la tarjeta.» */
+static void liberados(osd_pag p, int y, int y_max)
+{
+    const char *id, *qt = ota_perfil_quitado();
+    char b[64];
+    int nl = ota_perfil_liberados(&id);
+    if (qt[0] && y <= y_max) {
+        perfiles_liberado_txt(b, sizeof b, qt, 1, PL_QUITADO | (y_max - y >= 1 ? 0 : PL_CORTO));
+        y = parrafo(p, 3, y, 26, y_max - y + 1, C_NARANJA, b);
+    }
+    if (nl > 0 && y <= y_max) {
+        perfiles_liberado_txt(b, sizeof b, id, nl, y_max - y >= 1 ? 0 : PL_CORTO);
+        (void)parrafo(p, 3, y, 26, y_max - y + 1, C_NARANJA, b);
     }
 }
 
@@ -682,14 +737,25 @@ static void pagina_servidor(osd_pag p)
 
     seccion(p, 7, T("Perfiles", "Profiles"));
     if (listo && n == 0) osd_txt(p, 3, 8, OSD_A(PF, C_GRIS_OSC), T("(ninguno en el servidor)", "(none on the server)"));
-    for (i = 0; listo && i < n; i++) {
+    /* 24/11/2026: SRV_FILAS a la vista, con desplazamiento (con 8 o mas perfiles la lista pisaba la fila de «Elegido») */
+    if (ssel < soff) soff = ssel;
+    if (ssel >= soff + SRV_FILAS) soff = ssel - SRV_FILAS + 1;
+    if (soff > n - SRV_FILAS) soff = n - SRV_FILAS;
+    if (soff < 0) soff = 0;
+    if (listo && n > SRV_FILAS) {                                      /* "2-8/9" a la derecha de la seccion */
+        q = osd_num(b, (u32)soff + 1U); *q++ = '-';
+        q = osd_num(q, (u32)(soff + SRV_FILAS)); *q++ = '/';
+        (void)osd_num(q, (u32)n);
+        osd_txt_der(p, 29, 7, OSD_A(PF, C_GRIS_CL), b);
+    }
+    for (i = soff; listo && i < n && i < soff + SRV_FILAS; i++) {
         const ota_perfil_t *e = ota_perfil(i);
-        int y = 8 + i, s = ota_perfil_estado(i);
+        int y = 8 + i - soff, s = ota_perfil_estado(i);
         u8 tinta = (ssel == i) ? C_BLANCO : C_GRIS, col;
         const char *w = estado_txt(s, &col);
         osd_car(p, 1, y, OSD_A(PF, C_AMARILLO), ssel == i ? G_TRI_DER : ' ');
         osd_num(b, (u32)i + 1U);
-        osd_txt(p, 3, y, OSD_A(PF, tinta), b);
+        osd_txt(p, i + 1 >= 10 ? 2 : 3, y, OSD_A(PF, tinta), b);         /* del 10.o en adelante, una columna antes: no se pega al nombre */
         osd_txt_n(p, 5, y, OSD_A(PF, tinta), perfil_nombre(e->id), 8);
         {   /* la version usa todo el hueco hasta el estado (con 7 fijos, "Z1.3.2b3" salia "Z1.3.2b") */
             int vw = 29 - osd_txt_len(w) - 1 - 14;
@@ -755,9 +821,10 @@ static void pagina_servidor(osd_pag p)
             *q = 0;
             osd_txt(p, 3, 20, OSD_A(PF, C_VERDE), b);
             osd_txt(p, 3, 21, OSD_A(PF, C_GRIS), T("Volver (ESC) y Intro lo carga.", "Back (ESC), then Enter loads it."));
+            liberados(p, 22, 23);
         } else if (r == 2 || r == 3) {
             osd_car(p, 1, 20, OSD_A(PF, C_ROJO), G_AVISO);
-            (void)parrafo(p, 3, 20, 26, 3, C_ROJO, r == 2 ? error_txt(cod) : t);
+            liberados(p, parrafo(p, 3, 20, 26, 3, C_ROJO, r == 2 ? error_txt(cod) : t), 23);   /* debajo del error, hasta la fila 23 */
         } else if (listo && n > 0 && !ota_perfiles_descargables()) {    /* son de una version del sistema que aun no corre */
             osd_car(p, 1, 20, OSD_A(PF, C_NARANJA), G_AVISO);
             (void)parrafo(p, 3, 20, 26, 3, C_NARANJA, T("Son de una versión del sistema aún sin instalar: instálala antes (U en la actualización).",
@@ -784,7 +851,7 @@ static void pagina_servidor(osd_pag p)
         (void)osd_boton(p, x, 25, PF, C_AMARILLO, "B", T("Canal", "Channel"));
         (void)osd_boton(p, 1, 26, PF, C_GRIS_CL, "ESC", T("Volver", "Back"));
     }
-    osd_txt(p, 1, 27, OSD_A(PF, C_GRIS), T("El MSX está en pausa.", "The MSX is paused."));
+    osd_txt(p, 1, 27, OSD_A(PF, C_GRIS), perfil_no_msx() ? T("La máquina está en pausa.", "The machine is paused.") : T("El MSX está en pausa.", "The MSX is paused."));
 }
 
 void perfiles_pagina(osd_pag p)

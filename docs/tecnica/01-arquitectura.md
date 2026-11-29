@@ -97,6 +97,8 @@ HP y GP1 son esclavos AXI3 del PS: el PL es el maestro. Con el V9990 compilado, 
 | 0x1F000000 | hasta 1,44 MB | Imagen de disquete de prueba (la deja `boot.tcl`; la zona llega hasta 0x1F1FFFFF) |
 | 0x1F200000 | 1,44 MB | Caché del disquete USB |
 | 0x1F400000 | 4 MB | Zona de la prueba de carga de un bitstream por PCAP (`profile.c`) y de los perfiles de la TF1 (`mxpf.c`) |
+| 0x1F800000 | 1 MB + 1 MB | Imágenes de disco de A: y B: del perfil CPC (0x1F800000 y 0x1F900000; [capítulo 17](17-perfil-cpc.md)) |
+| 0x1FA00000 | 128 B | Bloque de control y de estado de los discos del perfil CPC (`cpc_fdd_axi.v`; capítulo 17) |
 | 0x1FE00000 | 1 MB | Fichero de cinta cargado |
 | 0x1FF00000 | 8 KB | Buzón, registro del companion y volcado del trazador |
 | 0x1FF00100 | 256 B | SDBOX: cola de peticiones del proxy de SD |
@@ -104,6 +106,7 @@ HP y GP1 son esclavos AXI3 del PS: el PL es el maestro. Con el V9990 compilado, 
 | 0x1FF80000 | 64 KB | Anillo PCM del WaveGame |
 | 0x1FFA0000 | 64 KB | Anillo de pulsos de la cinta |
 | 0x1FFB0000 | 64 KB | Anillo ARM → V9990 del escritorio (control en +0, entradas de 16 bits desde +0x8000; [capítulo 13](13-v9990-geo3d.md)) |
+| 0x1FFC0000 | 192 KB | MIDI: bytes del MSX hacia el ARM y PCM de vuelta ([capítulo 18](18-midi.md)) |
 
 El detalle por región, con las ventanas del Z80, está en el [capítulo 03](03-mapas-memoria.md). La MMU del companion (`mmu.c`) deja todo strongly-ordered, con caché solo el código y las constantes, la zona del MP3, el heap TLS y la zona de descarga (`mmu.c`); el resto (datos, pila, buzones) no tiene caché, para que la DMA y el PL lo vean tal cual. La L2 está apagada.
 

@@ -22,9 +22,14 @@ Manifiesto (texto, LF; el companion lo lee en ota.c):
     canal=beta                  solo en el canal beta (Z1.3): otra carpeta, servidor/zynq/beta/ -> .../ota/zynq/beta/
     notas=...                   hasta 3 lineas de 25 columnas (se ven en el OSD)
     imagen=<variante> <fichero> <tamano> <sha256>    nextor214, nextor3 (castellano), nextor214-en, nextor3-en (ingles)
-    perfil=<ID> <version> <fichero> <tamano> <sha256> <tamano del .bin> <serie>    hasta 6 (ver --perfil); los tamanos y el
-                                SHA-256 son los del fichero .mxp entero; serie = la de la linea serie= de arriba
+    perfil=<ID> <version> <fichero> <tamano> <sha256> <tamano del .bin> <serie>    hasta 8 (ver --perfil); los tamanos y el
+                                SHA-256 son los del fichero .mxp entero; serie = la de la linea serie= de arriba. Las lineas 1 a 6
+                                son OBLIGATORIAMENTE MUSICA, DUAL, TR, TRV, ZX y CPC, en ese orden (ERROR si no): los companion de
+                                antes del Hito 0 (Z1.4.26 y anteriores) solo leen las 6 primeras. Los perfiles nuevos (MSX2PP...)
+                                van de la 7 en adelante. --orden-libre lo salta: SOLO para los bancos de prueba
+                                (ota_subir.py lo vuelve a mirar, con el tope de 8, y no sube un manifiesto asi)
     firma=<r||s en hex>         ECDSA P-256 + SHA-256 de todo lo anterior (hasta el salto de linea de antes)
+Tope: el manifiesto entero (con la firma) no pasa de 7680 B (ERROR si pasa): el bufer de las placas es de 8 KB.
 """
 import argparse
 import datetime
@@ -49,7 +54,26 @@ IMG_MAX = 0x7F0000                     # ranura B: 0x800000..0xFF0000 (los ultim
 # castellano con los nombres de siempre (las placas con un companion de antes de la Z1.2.3 solo conocen estos y solo
 # leen las dos primeras imagenes: por eso van primero) e ingles con -en (01/10/2026)
 VARIANTES = ("nextor214", "nextor3", "nextor214-en", "nextor3-en")
-MAX_PERFILES = mxpf.MAX_PERF           # una entrada de directorio de la microSD cada uno; ota.c lee hasta 6
+# 24/11/2026 (Hito 0 del estudio de perfiles): el catalogo del servidor ya no es la tarjeta. ota.c lee hasta 24 lineas perfil=
+# (MAX_PERF), la tarjeta sigue teniendo 6 huecos (mxpf.MAX_PERF) y se publican como mucho 8: el manifiesto tiene que caber
+# holgado en el bufer de 8 KB de las placas repartidas (MANIF_MAX). Separado de mxpf.MAX_PERF a proposito.
+MAX_PERFILES = 8
+# Los companion de antes del Hito 0 solo leen las 6 PRIMERAS lineas perfil= validas: si un perfil nuevo fuera entre ellas, esas
+# placas perderian un clasico sin aviso. Las lineas 1 a 6 son siempre estas, en este orden (el de los manifiestos publicados, Z1.4.23).
+ORDEN_CLASICOS = ("MUSICA", "DUAL", "TR", "TRV", "ZX", "CPC")
+# ota.c: manif[8192] y "demasiado grande" por encima de 8191 B. Con 7,5 KB queda margen; por encima, ERROR (no aviso).
+MANIF_MAX = 7680
+
+
+def comprueba_orden(ids):
+    """None si el orden de las lineas perfil= es bueno; si no, el motivo. Las lineas que haya entre la 1 y la 6 tienen que ser los
+    clasicos en su orden (con menos de 6 perfiles, los primeros de la lista); de la 7 en adelante, cualquiera."""
+    for i, pid in enumerate(ids[:len(ORDEN_CLASICOS)]):
+        if pid != ORDEN_CLASICOS[i]:
+            return ("la linea perfil= %d es %s y tiene que ser %s: las lineas 1 a 6 son %s, en ese orden (las placas con un companion"
+                    " de antes solo leen esas seis); los perfiles nuevos van de la 7 en adelante"
+                    % (i + 1, pid, ORDEN_CLASICOS[i], ", ".join(ORDEN_CLASICOS)))
+    return None
 
 
 def info_de(img):
@@ -115,6 +139,9 @@ def main():
     ap.add_argument("--canal", choices=("oficial", "beta"), default="oficial",
                     help="beta (Z1.3): las builds de los experimentos, en una sola variante (nextor214-en)")
     ap.add_argument("--salida", default=None, help="por defecto servidor/zynq (oficial) o servidor/zynq/beta")
+    ap.add_argument("--orden-libre", action="store_true",
+                    help="SOLO para los bancos de prueba (perfiles con ids sinteticos): no exige MUSICA, DUAL, TR, TRV, ZX, CPC en las"
+                         " lineas 1 a 6. Nunca al publicar de verdad")
     a = ap.parse_args()
     if a.salida is None:
         a.salida = os.path.join(AQUI, "servidor", "zynq", *(["beta"] if a.canal == "beta" else []))
@@ -124,15 +151,19 @@ def main():
     if len(a.notas) > 3 or any(len(n) > 25 for n in a.notas):
         sys.exit("notas: 3 lineas de 25 columnas como mucho (es lo que cabe en la tarjeta del OSD)")
     if len(a.perfil) > MAX_PERFILES:
-        sys.exit("perfil: %d como mucho (una entrada de directorio de la tarjeta cada uno)" % MAX_PERFILES)
+        sys.exit("ERROR: perfil: %d como mucho en el manifiesto (el de las placas repartidas tiene que caber en 8 KB)" % MAX_PERFILES)
     perfiles = [(ruta,) + comprobar_perfil(ruta, a.serie) for ruta in a.perfil]   # nada se escribe si alguno esta mal
     ids = [d["id"] for _, _, d in perfiles]
     if len(set(ids)) != len(ids):
         sys.exit("perfil: id repetido (%s)" % ", ".join(sorted(i for i in set(ids) if ids.count(i) > 1)))
+    if not a.orden_libre:
+        motivo = comprueba_orden(ids)
+        if motivo:
+            sys.exit("ERROR: " + motivo)
     priv = cargar_privada()
-    os.makedirs(a.salida, exist_ok=True)
+    copias, escritos = [], []                          # (origen, destino) y (destino, datos): nada se escribe hasta saber que cabe
 
-    lineas = ["MSXIMUS-OTA 1", "placa=" + PLACA, "version=" + a.version, "serie=%d" % a.serie, "fecha=" + a.fecha]
+    lineas =["MSXIMUS-OTA 1", "placa=" + PLACA, "version=" + a.version, "serie=%d" % a.serie, "fecha=" + a.fecha]
     if a.canal == "beta":
         lineas.append("canal=beta")
     lineas += ["notas=" + n for n in a.notas]
@@ -148,26 +179,39 @@ def main():
         nombre = "BOOT_%s_%s.bin" % (a.version, variante)
         destino = os.path.join(a.salida, nombre)
         if os.path.abspath(ruta) != os.path.abspath(destino):
-            shutil.copyfile(ruta, destino)
+            copias.append((ruta, destino))               # se copian despues de comprobar el tamano del manifiesto
         sha = hashlib.sha256(img).hexdigest()
         lineas.append("imagen=%s %s %d %s" % (variante, nombre, len(img), sha))
         print("%-12s %s  %d B  sha256 %s..." % (variante, nombre, len(img), sha[:16]))
 
     for ruta, datos, d in perfiles:
         nombre = "PERFIL_%s_%s.mxp" % (d["id"], d["version"])
-        with open(os.path.join(a.salida, nombre), "wb") as f:
-            f.write(datos)
+        escritos.append((os.path.join(a.salida, nombre), datos))
         sha = hashlib.sha256(datos).hexdigest()
         lineas.append("perfil=%s %s %s %d %s %d %d" % (d["id"], d["version"], nombre, len(datos), sha, d["tam_bin"], d["serie"]))
         print("perfil %-8s %s  %d B (bin %d B)  sha256 %s..." % (d["id"], nombre, len(datos), d["tam_bin"], sha[:16]))
 
     firmado = ("\n".join(lineas) + "\n").encode("ascii")
+    # el tamano final se sabe antes de firmar: lo firmado + "firma=" + 128 cifras hex + "\n". Si pasa del tope, ERROR sin haber copiado
+    # ni escrito nada en --salida (antes las imagenes y los .mxp quedaban junto a un manifiesto.txt anterior que no los nombraba)
+    tam = len(firmado) + len("firma=") + 128 + 1
+    if tam > MANIF_MAX:
+        sys.exit("ERROR: el manifiesto mide %d B y el tope es %d (7,5 KB): las placas repartidas leen como mucho 8191 B y no podrian"
+                 " ni actualizar el sistema. Quita perfiles o notas" % (tam, MANIF_MAX))
+    os.makedirs(a.salida, exist_ok=True)
+    for ruta, destino in copias:
+        shutil.copyfile(ruta, destino)
+    for destino, datos in escritos:
+        with open(destino, "wb") as f:
+            f.write(datos)
     der = priv.sign(firmado, ec.ECDSA(hashes.SHA256()))
     r, s = decode_dss_signature(der)
     firma = r.to_bytes(32, "big") + s.to_bytes(32, "big")
     priv.public_key().verify(encode_dss_signature(r, s), firmado, ec.ECDSA(hashes.SHA256()))   # por si acaso
+    man = firmado + b"firma=" + firma.hex().encode("ascii") + b"\n"
+    assert len(man) == tam
     with open(os.path.join(a.salida, "manifiesto.txt"), "wb") as f:
-        f.write(firmado + b"firma=" + firma.hex().encode("ascii") + b"\n")
+        f.write(man)
     print("manifiesto firmado -> %s" % os.path.join(a.salida, "manifiesto.txt"))
 
 

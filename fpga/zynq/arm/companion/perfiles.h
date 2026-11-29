@@ -15,6 +15,9 @@ int  perfiles_aviso_tf1(void);            /* TF1 solo perfiles: 0 nada, 1 tarjet
 void perfiles_aviso_revisa(void);         /* clasifica la tarjeta de TF1 y fija el aviso (main.c lo llama cuando la tarjeta aparece o se va) */
 const char *perfiles_error(int mxpf_e);   /* el texto (castellano o ingles) de un codigo MXPF_E_* */
 const char *perfil_nombre(const char *id);   /* el nombre que se ENSENA de un perfil (MUSICA -> "Música" / "Music", DUAL -> "Dual"); el id interno no cambia */
+#define PL_CORTO   1                                 /* perfiles_liberado_txt: sin "para hacer sitio" (una fila de 26 columnas) */
+#define PL_QUITADO 2                                 /* perfiles_liberado_txt: «X ya no está en la tarjeta.» (el mismo id, la instalacion fallo) */
+void perfiles_liberado_txt(char *d, u32 cap, const char *id, int n, int modo);   /* «Se liberó X para hacer sitio.» (n = 1) o «Se liberaron n perfiles...» */
 extern void osd_repinta(void);            /* osd.c: dibuja y manda la pagina ahora (un aviso antes de una operacion larga) */
 extern void osd_abre_perfiles(void);      /* osd.c: enciende el OSD en la pagina de perfiles tal como esta (perfiles_aviso_abre / perfiles_abre_servidor) */
 #endif

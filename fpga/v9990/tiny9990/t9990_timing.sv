@@ -111,7 +111,7 @@ module T9990_TIMING (
     //  0       X       1       1       384     456     34      62      0       0       10
     //  0       X       1       2       768     912     68      124     0       0       20
     //  1       0       X       X       640     848     64      128     0       0       80      (MSXimus Z 29/10/2026: B5, puntos de 21 MHz 1/1 como B7; 440 lineas)
-    //  1       1       X       X       640     800     96      112     0       0       48
+    //  1       1       X       X       640     728     48      80      0       0       8       (MSXimus Z 28/11/2026: B6 a 21 MHz 1/1; chip: 800/96/112/48 a 25 MHz)
     //  0       X       0       2       1024    1368    100     200     56      56      32      (MSXimus Z 28/10/2026: B7)
 
     localparam  SHIFT_BUFFER_DELAY_LOW = 33;
@@ -233,12 +233,12 @@ module T9990_TIMING (
     localparam  H640_MUX_ACTIVE   = (H640_ACTIVE - COLOR_DECODE_DELAY);
     localparam  H640_MUX_INACTIVE = (H640_INACTIVE - COLOR_DECODE_DELAY);
 
-    localparam  H648_LEFT_ERASE   = 144;
+    localparam  H648_LEFT_ERASE   = 80;    // 28/11/2026 (B6): 65 + 4 del arranque del bitmap + 3 de tbl_init + 8
     localparam  H648_LEFT_BORDER  = 0;
     localparam  H648_WIDTH        = 640;
     localparam  H648_RIGHT_BORDER = 0;
-    localparam  H648_RIGHT_ERASE  = 16;
-    localparam  H648_SYNC         = 96;
+    localparam  H648_RIGHT_ERASE  = 8;     // 728 por linea: 492 lineas = 358.176 ciclos de 21,477 MHz = 59,96 Hz
+    localparam  H648_SYNC         = 48;
     localparam  H648_TOTAL        = (H648_LEFT_ERASE + H648_LEFT_BORDER + H648_WIDTH + H648_RIGHT_BORDER + H648_RIGHT_ERASE);
     localparam  H648_ACTIVE       = (H648_LEFT_ERASE + H648_LEFT_BORDER);
     localparam  H648_INACTIVE     = (H648_LEFT_ERASE + H648_LEFT_BORDER + H648_WIDTH);
@@ -253,7 +253,7 @@ module T9990_TIMING (
     //  0       X       0               212     262     3       18      14      14      4
     //  0       X       1               240     262     3       18      0       0       4
     //  1       0       X               400     440     8       33      0       0       7       (B5: 25,3 kHz, 57,6 Hz)
-    //  1       1       X               480     525     2       35      0       0       10
+    //  1       1       X               480     492     3       9       0       0       3       (B6: 29,5 kHz, 59,96 Hz; chip 525 / 2 / 35 / 10)
 
     localparam  V212_TOP_ERASE     = 18;
     localparam  V212_TOP_BORDER    = 14;
@@ -348,12 +348,12 @@ module T9990_TIMING (
     localparam  V400_SPR_INACTIVE  = (V400_INACTIVE - 1);
     localparam  V400_DISP_LI_START = (V400_ACTIVE); 
 
-    localparam  V480_TOP_ERASE     = 35;
+    localparam  V480_TOP_ERASE     = 9;     // 28/11/2026 (B6): 492 lineas (en el chip 525, 35/480/10) para 60 Hz con la linea de 728
     localparam  V480_TOP_BORDER    = 0;
     localparam  V480_HEIGHT        = 480;
     localparam  V480_BOTTOM_BORDER = 0;
-    localparam  V480_BOTTOM_ERASE  = 10;
-    localparam  V480_SYNC          = 2;
+    localparam  V480_BOTTOM_ERASE  = 3;
+    localparam  V480_SYNC          = 3;
     localparam  V480_TOTAL         = (V480_TOP_ERASE + V480_TOP_BORDER + V480_HEIGHT + V480_BOTTOM_BORDER + V480_BOTTOM_ERASE);
     localparam  V480_ACTIVE        = (V480_TOP_ERASE + V480_TOP_BORDER);
     localparam  V480_INACTIVE      = (V480_TOP_ERASE + V480_TOP_BORDER + V480_HEIGHT);
@@ -804,6 +804,11 @@ module T9990_TIMING (
                     { T9990_REG::MCS_14MHZ, T9990_REG::DCKM_DIV1, T9990_REG::CLRM_16BPP}: bp_cnt <= 9'd400;  // 768dot 16bpp   (768+32)*16/32
                 endcase
             end
+            // MSXimus Z 28/11/2026 (B6): en las lineas de VR no se pide bitmap (ena_bp), y la cuenta que dejaba aqui pasaba entera
+            // a la primera linea de imagen: entre h = 0 (VR baja con v_inc) y su cnt_init salian palabras con la direccion vieja.
+            // Con el borrado izquierdo corto de B6 (80 puntos) el dato de esa peticion volvia despues de START y la linea 0
+            // salia desplazada una palabra (8 puntos a 4 bpp: tb_v9990_b6). En los demas modos volvia antes de START y se perdia.
+            if(STATUS.VR) bp_cnt <= 0;
         end
         else if(cnt_dec) begin
             if(MEM.STATE == RAM_SP) begin
@@ -1258,23 +1263,29 @@ module T9990_TIMING_TABLE (
         end
 
         // 16bpp 384dot
+        // MSXimus Z 29/11/2026: la direccion del bitmap sale del contador de puntos (X = SCX + HCNT) en el momento de la peticion,
+        // y con el maestro de 14 MHz la ranura dura 4/3 de punto (12 ranuras cada 16 puntos). Con las peticiones por parejas
+        // seguidas (0-1, 3-4, 6-7, 9-10) las dos de cada pareja caian en el mismo par de puntos (la misma palabra de 16 bpp) y la
+        // segunda palabra de cada 4 puntos salia repetida de la primera: B2 a 16 bpp con el texto fino roto y el marco corrido
+        // (placa, Z1.5.2, y tb_v9990_chain con la traza de V99MODOS). Repartidas en 0, 2, 3, 5, 6, 8, 9 y 11 cada peticion cae en
+        // su par de puntos (0, 2.67, 4, 6.67, 8, 10.67, 12, 14.67).
         else if(!mcs21_eff && dckm_eff == T9990_REG::DCKM_DIV2 && REG.CLRM == T9990_REG::CLRM_16BPP) begin
             case (addr)
                 4'd15:  OUT <= RAM_VC;
                 4'd14:  OUT <= RAM_VC;
                 4'd13:  OUT <= RAM_VC;
                 4'd12:  OUT <= RAM_VC;
-                4'd11:  OUT <= RAM_VC;
-                4'd10:  OUT <= RAM_BP;
+                4'd11:  OUT <= RAM_BP;
+                4'd10:  OUT <= RAM_VC;
                 4'd 9:  OUT <= RAM_BP;
-                4'd 8:  OUT <= RAM_VC;
-                4'd 7:  OUT <= RAM_BP;
+                4'd 8:  OUT <= RAM_BP;
+                4'd 7:  OUT <= RAM_VC;
                 4'd 6:  OUT <= RAM_BP;
-                4'd 5:  OUT <= RAM_VC;
-                4'd 4:  OUT <= RAM_BP;
+                4'd 5:  OUT <= RAM_BP;
+                4'd 4:  OUT <= RAM_VC;
                 4'd 3:  OUT <= RAM_BP;
-                4'd 2:  OUT <= RAM_VC;
-                4'd 1:  OUT <= RAM_BP;
+                4'd 2:  OUT <= RAM_BP;
+                4'd 1:  OUT <= RAM_VC;
                 4'd 0:  OUT <= RAM_BP;
             endcase
         end

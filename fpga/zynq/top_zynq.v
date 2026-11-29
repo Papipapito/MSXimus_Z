@@ -335,12 +335,45 @@ module top_zynq
     wire signed [18:0] wg_smp_r;         // 23/09: canal derecho (estereo, bit 30 de MBOX+0x20); en mono = wg_smp
     reg  signed [18:0] wg_smp_27 = 19'sd0, wg_smp_r_27 = 19'sd0;
     always @(posedge clk_27m) begin wg_smp_27 <= wg_smp; wg_smp_r_27 <= wg_smp_r; end
+    // MIDI (16/11/2026, docs/tecnica/18-midi.md): voz PCM estereo de 32 kHz del sintetizador del ARM (dbg_mailbox_axi) -> mezclador, mismo cruce que el WaveGame.
+    // Sin MIDI_PL (build sin MIDI) todo queda a 0 y el resto del PL es el de siempre.
+    wire signed [18:0] mi_smp_l, mi_smp_r;
+    wire [3:0]  mi_lvl;
+    reg  signed [18:0] mi_smp_l_27 = 19'sd0, mi_smp_r_27 = 19'sd0;
+    reg  [3:0]  mi_lvl_s1 = 4'd0, mi_lvl_27 = 4'd0;
+`ifdef MIDI_PL
+    always @(posedge clk_27m) begin mi_smp_l_27 <= mi_smp_l; mi_smp_r_27 <= mi_smp_r; mi_lvl_s1 <= mi_lvl; mi_lvl_27 <= mi_lvl_s1; end
+`else
+    assign mi_smp_l = 19'sd0;  assign mi_smp_r = 19'sd0;  assign mi_lvl = 4'd0;
+`endif
+    // MIDI 2 (docs/tecnica/18-midi.md, apartado 14): captura del OPLL (MIDI-PAC), silencio del OPLL y camino ARM -> OPL4
+    wire        mi_op_v, mi_op_take, mi_op_cap, mi_op_mute, mi_o4_en, mi_o4_all;
+    wire [5:0]  mi_op_reg;
+    wire [7:0]  mi_op_dat;
+    wire        ao_v, ao_pop, ao_app, ao_rej;
+    wire [15:0] ao_d;
+    wire [3:0]  ao_st;
+    reg  [1:0]  mi_opm_27 = 2'b00;                 // op_mute a clk_27m (2 flops)
+`ifdef MIDI_PL
+    always @(posedge clk_27m) mi_opm_27 <= {mi_opm_27[0], mi_op_mute};
+`else
+    assign mi_op_v = 1'b0;  assign mi_op_reg = 6'd0;  assign mi_op_dat = 8'd0;  assign mi_op_take = 1'b0;
+    assign mi_op_cap = 1'b0;  assign mi_op_mute = 1'b0;  assign mi_o4_en = 1'b0;  assign mi_o4_all = 1'b0;
+    assign ao_v = 1'b0;  assign ao_d = 16'd0;  assign ao_pop = 1'b0;  assign ao_app = 1'b0;  assign ao_rej = 1'b0;  assign ao_st = 4'd0;
+`endif
     // Z1.1 (18/09): CINTA VIRTUAL. El buzon reproduce un anillo de pulsos {nivel, duracion} que el companion
     // genera del .tsx/.cas (dbg_mailbox_axi.v); el nivel entra por el bit 7 del registro 14 del PSG (CASRD, que
     // hasta hoy leia 1 fijo), solo corre con el motor del casete (PPI PC4 = 0) y, mientras hay cinta cargada,
     // el turbo se inhibe (las rutinas de casete de la BIOS son bucles contados a 3,58 MHz). Con el monitor
     // activo la senal suena bajita en el mezclador (se oye cargar).
     wire        tape_in, tape_play, tape_mon, tape_nonextor;
+    // 18/11/2026: CINTA RAPIDA (tape_trap.v, docs/tecnica/10-cinta.md apartado 8): trap de TAPION/TAPIN/TAPIOF de la BIOS
+    wire        tq_en, tq_fast, tq_wait, tb_have, tb_pop, tq_ovr;
+    wire [1:0]  tq_res, tq_kind;
+    wire [2:0]  tq_ack, tq_seq;
+    wire [31:0] tb_ent;
+    wire [7:0]  tq_dat;
+    reg         tq_casrd = 1'b0;
     reg         tape_in_27 = 1'b1, tape_play_27 = 1'b0, tape_mon_27 = 1'b0;
     always @(posedge clk_27m) begin tape_in_27 <= tape_in; tape_play_27 <= tape_play; tape_mon_27 <= tape_mon; end
 `ifdef ENABLE_DUAL
@@ -1200,7 +1233,7 @@ assign keyboard_addr = ppi_port_c[3:0];
     // version desemparejada. Es cosmetico -- el sistema arranca igual -- pero
     // hay que cerrarlo antes de publicar la 3.0.
     // V3.5 (06/09/2026): 0x30 -> 0x35. Ajustes lo muestra como "3.5".
-    localparam [7:0] FPGA_VERSION = 8'hA4;   // ZYNQ Z1.4 (04/11/2026: perfiles y todo lo acumulado en las betas). Antes, Z1.3 (Z1.3.1 = 30/10/2026: la beta pasa a version, como arreglo de la Z1.3; orden de Albert) (escritorio del V9990 por el ARM, reloj, ROM con disco, 4:3 Scale3x; del S1990 solo el temporizador). A3 = Z1.3 (30/10/2026): la fusion HDMI (compositor V9991: una sola salida a 60 Hz, ventana del V9968 en el V9990). A2 = Z1.2 (18/09/2026): Z1.1 + TSX.LOAD, File-Hunter cas/tsx (cinta web)
+    localparam [7:0] FPGA_VERSION = 8'hA5;   // ZYNQ Z1.5 (29/11/2026: V9990 con B6, 640x480, y la cuenta del bitmap a 0 en VR). A4 = Z1.4 (04/11/2026: perfiles y todo lo acumulado en las betas). Antes, Z1.3 (Z1.3.1 = 30/10/2026: la beta pasa a version, como arreglo de la Z1.3; orden de Albert) (escritorio del V9990 por el ARM, reloj, ROM con disco, 4:3 Scale3x; del S1990 solo el temporizador). A3 = Z1.3 (30/10/2026): la fusion HDMI (compositor V9991: una sola salida a 60 Hz, ventana del V9968 en el V9990). A2 = Z1.2 (18/09/2026): Z1.1 + TSX.LOAD, File-Hunter cas/tsx (cinta web)
     // 27/09/2026: tercer digito de version (arreglos) por el puerto #29, como en el 60K (3.7.1).
     // Z1.2.1 (30/09/2026): los tres arreglos del upstream de HRA del 29/09 (latch del puerto 1, DIY con el origen arriba,
     // paso de pixel registrado) sobre todo lo acumulado desde la Z1.2.
@@ -1218,7 +1251,7 @@ assign keyboard_addr = ppi_port_c[3:0];
     // Z1.2.7 (13/10/2026): el motor wave del OPL4 como el chip: margen de 24 canales (-15 dB por canal y 19 bits; antes
     // recortaba y envolvia), TL con LD=0 bien, envolvente (OCT+RC, pasos, ataque) y pan a -3 dB/paso; el wave entra x2
     // (-3 dB por canal frente a la Z1.2.6).
-    localparam [7:0] FPGA_PATCH   = 8'd7;   // Z1.4.7 (beta 11/11/2026: V9990 con los arreglos de openMSX de noviembre -LINE, NX=4096, BD/BX, P1 LMMV, SY/DY de vuelta- y el shim con el mux del VB AND-OR). Z1.4.6 (beta 10/11/2026: latch de R#23 y LMCM de HRA!, cache de sprites del shim por Space Manbow). Z1.4.5 (beta 10/11/2026: V9968 de HRA! v0.96-v0.98: 5S AND NOT F, mezcla de sprites en la fase 4, franja B de los comandos). Z1.4.2 a Z1.4.4 no tocaron el PL. Z1.4.1 (05/11/2026: ROM de 4 MB o mas en TR, perfil TRV). Z1.4.0. Antes, Z1.3.2 (beta 30/10/2026: espejo del geo3d en 8Dh/8Fh). Z1.3.1 (30/10/2026): escritorio del V9990 por el ARM, reloj, ROM con disco, 4:3 Scale3x, S1990 solo temporizador. Z1.3.0 (30/10/2026): primera de la linea Z1.3. En la rama del V9991 llego a 20 (V9991h); antes, Z1.2.13 = 12 (Ajustes lo pintaba en hex: Z1.2.C)
+    localparam [7:0] FPGA_PATCH   = 8'd3;   // Z1.5.3 (29/11/2026: la HDMI vuelve sola al V9968 al salir de un programa V9990 -DISP a 0, escritura en 98h y el V9990 quieto 0,3 s-). Z1.5.2 (29/11/2026: V9990, el color 0 y el texto fino a 2/4 bpp ya no salen con el color directo del modo anterior -t9990_color_decode-). Z1.5.1 (29/11/2026: V9990 B6 640x480 por la HDMI; primera de la linea Z1.5). Z1.4.26 = 13 (23/11/2026: la pagina 0 de los subslots 0-1/0-2/0-3 es un espejo de la BIOS -North & South: su cargador deja la pagina 0 en 0-3 y hace EI-). Z1.4.25 (22/11/2026: V9968, la escritura de la CPU tras una puesta de direccion de LECTURA va a A+1 como en el silicio -Rescate Atlantida-). Z1.4.18 (18/11/2026: VRAM de 4 MB del V9968 -HRA! v0.99.11, R#28-R#30, bancos 1-15 en 0x0D040000- y cinta rapida por la BIOS -tape_trap.v-). Z1.4.17 (18/11/2026: V9968 de HRA! v0.99.10 -scroll R#26/R#27 sin latch, borde aparte, arreglos de comandos, LMCM, S16, SP3, SC8 EPAL=0, SC10-12-). Z1.4.13 (17/11/2026: MIDI 2: captura del OPLL para el MIDI-PAC, silencio del OPLL y camino ARM -> OPL4; docs/tecnica/18-midi.md apartado 14). Z1.4.12 (16/11/2026: MIDI interno, MC6850 + MSX-MIDI 8251/8253 con el sintetizador del ARM; docs/tecnica/18-midi.md; el Dual y el ZX sin MIDI). Z1.4.7 (beta 11/11/2026: V9990 con los arreglos de openMSX de noviembre -LINE, NX=4096, BD/BX, P1 LMMV, SY/DY de vuelta- y el shim con el mux del VB AND-OR). Z1.4.6 (beta 10/11/2026: latch de R#23 y LMCM de HRA!, cache de sprites del shim por Space Manbow). Z1.4.5 (beta 10/11/2026: V9968 de HRA! v0.96-v0.98: 5S AND NOT F, mezcla de sprites en la fase 4, franja B de los comandos). Z1.4.2 a Z1.4.4 no tocaron el PL. Z1.4.1 (05/11/2026: ROM de 4 MB o mas en TR, perfil TRV). Z1.4.0. Antes, Z1.3.2 (beta 30/10/2026: espejo del geo3d en 8Dh/8Fh). Z1.3.1 (30/10/2026): escritorio del V9990 por el ARM, reloj, ROM con disco, 4:3 Scale3x, S1990 solo temporizador. Z1.3.0 (30/10/2026): primera de la linea Z1.3. En la rama del V9991 llego a 20 (V9991h); antes, Z1.2.13 = 12 (Ajustes lo pintaba en hex: Z1.2.C)
                                             // Z1.2.11 = 21/10/2026: V9990, R#17/R#21 reinician la cuenta de lineas (split de Xybots), G de la paleta por P#1, glue a prueba de rebotes
                                             // Z1.2.10 = 16/10/2026: envolvente del OPL4 parada en -60 dB, DL=0 directo, LFO exacto, flags de LD A,I/LD A,R
                                             // Z1.2.9 = 15/10/2026: ruido de MBWave (LevelAddTLALFO), mux REG_RD, LFORST, DL, NEW2, shadow, modo memoria
@@ -1231,6 +1264,12 @@ assign keyboard_addr = ppi_port_c[3:0];
     wire signed [15:0] mus_sfg_l, mus_sfg_r;   // YM2151
     wire signed [10:0] mus_sn;                 // SN76489
 `endif
+    // MIDI (docs/tecnica/18-midi.md): MC6850 del Music Module (00h-01h, 04h-05h) y MSX-MIDI 8251 + 8253 (E8h-EFh), midi_if.v (se instancia tras el mux de cpu_din)
+    wire        midi_sel;                // midi_if contesta la lectura en curso
+    wire [7:0]  midi_dout;
+    wire        midi_int_n;              // IRQ del contador 2 del MSX-MIDI
+    wire        midi_mm_en, midi_msx_en; // MIDI_BASE+0x20 bits 40/41 (dbg_mailbox_axi): 0 = la interfaz no existe para el MSX
+    wire        midi_tx_stb;  wire [7:0] midi_tx_byte;  wire [1:0] midi_tx_src, midi_act;
     // 2Fh y 29h en UN solo termino del mux de cpu_din (un escalon mas en esa cadena costo -0,1 ns en el 60K): las dos
     // constantes se eligen por bus_addr[2] (2Fh = ...1111, 29h = ...1001) y la sintesis las pliega por bit.
     wire verpat_req_r = (bus_iorq_n == 1'b0 && bus_m1_n == 1'b1 && bus_rd_n == 1'b0 && bus_addr[7:3] == 5'b00101 && bus_addr[0] == 1'b1 && bus_addr[2] == bus_addr[1]);
@@ -1265,6 +1304,7 @@ assign keyboard_addr = ppi_port_c[3:0];
     wire [7:0] usb_dbg = {usb2_conerr, usb1_conerr, usb2_typ, usb1_typ, any_rep_cnt[1:0]};
     always @ (posedge clk_54m) begin
         cpu_din <=
+                ( tq_ovr == 1'b1 ) ? tq_dat :            // 18/11/2026: cinta rapida, el trozo de codigo de TAPION/TAPIN/TAPIOF (tape_trap.v)
                 ( verpat_req_r == 1 ) ? verpat_data :
                 ( mdbg_req_r == 1 ) ? mouse_dbg :
                 ( udbg_req_r == 1 ) ? usb_dbg :
@@ -1349,6 +1389,9 @@ assign keyboard_addr = ppi_port_c[3:0];
                      ( config_req == 1 && config_ok == 1) ? config_dout :
                      ( config_req == 1 && config_ok == 0) ? swio_dout :
                 `endif
+`ifdef MIDI_PL
+                     ( midi_sel == 1 ) ? midi_dout :   // MIDI: Music Module (04h-05h) y MSX-MIDI (E8h-EFh)
+`endif
                      ( menu2_req == 1 ) ? ram_dout :
                      ( kanji_data_req_r == 1 ) ? ram_dout :
                 `ifdef ENABLE_WIFI
@@ -1368,6 +1411,23 @@ assign keyboard_addr = ppi_port_c[3:0];
                       8'hFF;   // STANDALONE: was bus_data (external MSX board). No bus -> FF.
     end
 
+
+`ifdef MIDI_PL
+`ifdef MIDI_LITE
+    midi_if #(.LITE(1)) u_midi (      // perfil Dual: solo el MC6850 (docs/tecnica/18-midi.md)
+`else
+    midi_if u_midi (
+`endif
+        .clk(clk_54m), .rst_n(bus_reset_n),
+        .addr(bus_addr[7:0]), .din(cpu_dout), .iorq_n(bus_iorq_n), .rd_n(bus_rd_n), .wr_n(bus_wr_n), .m1_n(bus_m1_n),
+        .mm_en(midi_mm_en), .msx_en(midi_msx_en),
+        .dout(midi_dout), .dout_sel(midi_sel), .int_n(midi_int_n),
+        .tx_stb(midi_tx_stb), .tx_byte(midi_tx_byte), .tx_src(midi_tx_src), .act(midi_act)
+    );
+`else
+    assign midi_sel = 1'b0;  assign midi_dout = 8'hFF;  assign midi_int_n = 1'b1;  assign midi_mm_en = 1'b0;  assign midi_msx_en = 1'b0;
+    assign midi_tx_stb = 1'b0;  assign midi_tx_byte = 8'd0;  assign midi_tx_src = 2'd0;  assign midi_act = 2'd0;
+`endif
 
 //    wire ex_bus_rd_n_test;
 //    wire ex_bus_wr_n_test;
@@ -1899,7 +1959,7 @@ assign keyboard_addr = ppi_port_c[3:0];
             turbo_eff <= turbo;                                 // en reset: sigue a turbo (semilla / 0)
         else if (cadence_safe & wait_io & wait_m1
                  & bus_rd_n & bus_wr_n & bus_mreq_n & ex_bus_iorq_n & (ram_busy == 0))
-            turbo_eff <= (warm_reset_pending | (tape_play & ~ppi_port_c[4])) ? 1'b0 : turbo;     // corriendo: 3.58 si hay warm-reset pendiente o la cinta esta cargada Y el motor en marcha (ZYNQ Z1.1: los bucles contados de la BIOS solo corren con el motor; al acabar de cargar vuelve el turbo)
+            turbo_eff <= (warm_reset_pending | (tape_play & ~tq_fast & ~ppi_port_c[4])) ? 1'b0 : turbo;     // corriendo: 3.58 si hay warm-reset pendiente o la cinta esta cargada Y el motor en marcha (ZYNQ Z1.1: los bucles contados de la BIOS solo corren con el motor; al acabar de cargar vuelve el turbo)
     end
     // CPU cadence mux: turbo_eff (conmutado sin glitch) elige 5.37; si no, la 3.6 intacta.
     assign clk_enable_cpu_54  = turbo_eff ? clk_enable_5m4_54  : clk_enable_3m6_54;
@@ -1985,9 +2045,9 @@ assign keyboard_addr = ppi_port_c[3:0];
     `endif
     `ifdef ENABLE_V9958
       `ifdef ENABLE_MUSICA
-        .INT_n     ((bus_int_n & vdp_int & y8950_int_n & opl4_int_n & v99_int_n & mus_int_n) | z_int_mask),  // _81 Y8950 + _108 OPL4 + V9990 + YM2151 del SFG (perfil Musica)
+        .INT_n     ((bus_int_n & vdp_int & y8950_int_n & opl4_int_n & v99_int_n & mus_int_n & midi_int_n) | z_int_mask),  // _81 Y8950 + _108 OPL4 + V9990 + YM2151 del SFG (perfil Musica)
       `else
-        .INT_n     ((bus_int_n & vdp_int & y8950_int_n & opl4_int_n & v99_int_n) | z_int_mask),  // _81 Y8950 + _108 OPL4 + V9990
+        .INT_n     ((bus_int_n & vdp_int & y8950_int_n & opl4_int_n & v99_int_n & midi_int_n) | z_int_mask),  // _81 Y8950 + _108 OPL4 + V9990
       `endif
     `else
         .INT_n     (bus_int_n & y8950_int_n & opl4_int_n),
@@ -2130,7 +2190,11 @@ assign keyboard_addr = ppi_port_c[3:0];
     reg bios_req;
     wire [7:0] bios_dout;
     always @ (posedge clk_54m) begin
-        bios_req <= ( !tr_map && bus_mreq_n == 0 && bus_rd_n == 0 && pri_slot_num[0] == 1 && exp_slot0_num[0] == 1) ? 1 : 0;
+        // 23/11/2026 (North & South, Z1.4.26): la pagina 0 de los subslots 0-1, 0-2 y 0-3 (vacia: leia FFh) es un espejo de la
+        // BIOS. Cargadores de cinta que buscan RAM probando los subslots con ENASLT (bit 7 siempre a 1) dejan el registro de
+        // subslot del slot 0 en 0-3, restauran solo el A8h y hacen EI: con FFh en 0038h la primera interrupcion entra en un
+        // bucle de RST 38h. En un MSX2 con el slot 0 sin expandir la pagina 0 sigue siendo la BIOS; con el espejo, aqui tambien.
+        bios_req <= ( !tr_map && bus_mreq_n == 0 && bus_rd_n == 0 && pri_slot_num[0] == 1 && (exp_slot0_num[0] == 1 || page_num[0] == 1)) ? 1 : 0;
     end
 
     //subrom
@@ -2521,7 +2585,14 @@ assign keyboard_addr = ppi_port_c[3:0];
     assign v68_wait86_r = v68_wait86_rq;
 `endif
     // ---- el V9968 ----
-    wire [17:2] v68_vram_address;
+    // Z1.4.18: VRAM de 4 MB en todos los perfiles MENOS el Dual (no cabe: le faltaban 50 slices). Alli el V9968 tiene los registros
+    // de banco pero solo ve el banco 0, como hasta la Z1.4.17.
+`ifdef ENABLE_DUAL
+    localparam V68_4MB = 0;
+`else
+    localparam V68_4MB = 1;
+`endif
+    wire [21:2] v68_vram_address;   // 18/11/2026 (Z1.4.18): A21..A18 = banco de VRAM (HRA! v0.99.11, 4 MB)
     wire        v68_vram_write, v68_vram_valid, v68_vram_refresh;
     wire [31:0] v68_vram_wdata, v68_vram_rdata;
     wire [3:0]  v68_vram_mask;
@@ -2580,6 +2651,7 @@ assign keyboard_addr = ppi_port_c[3:0];
     assign geo_cmd_fill_span = 1'b0;
 `endif
 
+    wire [15:0] v68_orphan;
     vdp u_v9968 (
         .reset_n(rst86_n), .clk(clk_86), .initial_busy(1'b0),
         .bus_address(v68_addr_mx), .bus_ioreq(v68_ioreq_mx), .bus_write(v68_write_mx),
@@ -2596,6 +2668,7 @@ assign keyboard_addr = ppi_port_c[3:0];
         .display_hs(v68_hs), .display_vs(v68_vs), .display_en(v68_de),
         .display_r(v68_r8), .display_g(v68_g8), .display_b(v68_b8),
         .hires512(v68_hires512),
+        .dbg_orphan(v68_orphan),                               // 22/11/2026: datos de lectura huerfanos (Rescate Atlantida), al buzon +0x68 [31:16]
         .force_highspeed(1'b0), .button(2'b00),
         .ext_cmd_wr(geo_cmd_wr), .ext_cmd_num(geo_cmd_num), .ext_cmd_data(geo_cmd_data), .ext_cmd_fill_span(geo_cmd_fill_span), .ext_cmd_ce(geo_cmd_ce),   // geo3d
         .pulse0(), .pulse1(), .pulse2(), .pulse3(),
@@ -2619,7 +2692,7 @@ assign keyboard_addr = ppi_port_c[3:0];
     wire        v68bk2_req, v68bk2_done_t;
     wire [21:0] v68bk2_addr;
     wire [15:0] v68bk2_rword;
-    v9968_vram_shim #(.VRAM_BASE(22'h280000), .SPC(1)) u_v68shim (     // SPC: cache de sprites aparte (Space Manbow, 10/11/2026)
+    v9968_vram_shim #(.VRAM_BASE(22'h280000), .SPC(1), .VRAM_4MB(V68_4MB)) u_v68shim (     // SPC: cache de sprites aparte (Space Manbow, 10/11/2026)
         .clk_vdp(clk_86), .rst_n(rst86_n),
         .vram_address(v68_vram_address), .vram_write(v68_vram_write),
         .vram_valid(v68_vram_valid), .vram_wdata(v68_vram_wdata),
@@ -2681,9 +2754,9 @@ assign keyboard_addr = ppi_port_c[3:0];
     reg [1:0] rst150_s = 2'b00;
     always @(posedge fclk0) rst150_s <= {rst150_s[0], frst0_n};
 `ifdef ENABLE_DUAL
-    v9968_axi_backend #(.VRAM_BASE(32'h1000_0000), .TAG_BITS(5), .ID_PFX(6'd0)) u_vddr3 (   // Dual: HP0 compartido con B (IDs 32-63): A solo usa 0-31
+    v9968_axi_backend #(.VRAM_BASE(32'h1000_0000), .TAG_BITS(5), .ID_PFX(6'd0), .VRAM_4MB(V68_4MB)) u_vddr3 (   // Dual: HP0 compartido con B (IDs 32-63): A solo usa 0-31
 `else
-    v9968_axi_backend #(.VRAM_BASE(32'h1000_0000)) u_vddr3 (
+    v9968_axi_backend #(.VRAM_BASE(32'h1000_0000), .VRAM_4MB(V68_4MB)) u_vddr3 (
 `endif
         .a_req(vddr_a_req), .a_we(vddr_a_we), .a_addr(vddr_a_addr),
         .a_wdata(vddr_a_wdata), .a_wmask(vddr_a_wmask),
@@ -4039,7 +4112,7 @@ assign keyboard_addr = ppi_port_c[3:0];
     // tools/vsel.tcl): palabra +0x2C del buzon {seq[15:8], 4'b0, v9k[3], 0, auto_off[1], sel[0]};
     // cada cambio de seq impone sel (0 = V9968, 1 = V9990).
     // AUTOMATICO "DE IDA" (21/09 noche): cuando el programa enciende la pantalla del V9990
-    // (R#8 bit 7, DISP) en un modo que el puente captura (B1-B4 y B7; en B5/B6 no: reso 4/5)
+    // (R#8 bit 7, DISP) en un modo que el puente captura (todos: B5 desde el 29/10/2026, B6 desde el 28/11/2026)
     // la HDMI pasa al V9990 y SE QUEDA: los apagados de pantalla de un juego (cambio de
     // fase, carga) muestran negro, como con un GFX9000 real. (Hasta el 28/10 cada conmutacion
     // costaba al monitor 1-2 s de reenganche porque eran dos flujos 720p sin fase comun; con
@@ -4051,6 +4124,13 @@ assign keyboard_addr = ppi_port_c[3:0];
     // DESARMAN el automatico hasta el siguiente reset (para poder mirar el V9968 mientras
     // un programa V9990 sigue encendiendo su pantalla). +0x2C bit1 = 1 lo apaga del todo.
     // El menu apaga la pantalla del V9990 al arrancar (p1_init).
+    // VUELTA AUTOMATICA (Z1.5.3, 29/11/2026): al salir de un programa V9990 a MSX-DOS/BASIC la HDMI se quedaba en
+    // blanco/negro hasta pulsar Pausa. Vuelve sola al V9968 cuando se cumplen las TRES cosas: (1) DISP del V9990 a 0,
+    // (2) la CPU ha escrito en la VRAM del V9968 (puerto de datos 98h y espejos) desde que se apago, y (3) nadie
+    // escribe en el V9990 (60h-6Fh) desde hace ~0,5 s. Un juego que apaga la pantalla para cargar una fase no escribe
+    // en el V9968 ni deja el V9990 quieto con la pantalla del MSX a medias, asi que no hay los dos saltos de la
+    // version de 2 s (GNG); el indicador del DOS (A>) o el OK del BASIC si escriben en 98h. Solo cuando el automatico
+    // puso el V9990 (armado: Pausa y el buzon siguen mandando).
     // V9991 (28/10/2026): +0x2C bit 3 = 1 fuerza el modo 3 del compositor ("Video9000": el V9990
     // encima del V9968, transparente donde YSE = 1 y el bit YS de la paleta); con bit 3 = 0 el
     // modo es 0/1 segun vdp_sel, exactamente lo de siempre.
@@ -4062,10 +4142,17 @@ assign keyboard_addr = ppi_port_c[3:0];
     reg         v99_auto_armed = 1'b1;   // se rearma con el reset; Pausa/buzon lo desarman
     reg         vdp_sel = 1'b0;          // 0 = V9968, 1 = V9990
     wire        v99_auto_en = ~mb_vid_ctl[1] & v99_auto_armed;
+    reg         v99_off_w68 = 1'b0;      // con DISP a 0 la CPU ha escrito en la VRAM del V9968 (98h)
+    reg  [24:0] v99_quiet = 25'd0;       // ciclos de 54 MHz sin escribir en el V9990 (satura en 2^24 = 0,31 s .. 0,62 s)
+    wire        v99_back = vdp_sel & v99_auto_en & ~v99_disp_s[2] & v99_off_w68 & v99_quiet[24];
     always @(posedge clk_54m) begin
         v99_key_s  <= {v99_key_s[1:0], keyboard[72]};   // Pausa (HID 0x48)
-        v99_disp_s <= {v99_disp_s[1:0], v99_disp & (v99_reso != 3'd5)};   // B6 (25 MHz) es el unico modo sin captura (B5 desde el 29/10/2026)
+        v99_disp_s <= {v99_disp_s[1:0], v99_disp};   // todos los modos se capturan (B6 desde el 28/11/2026)
         v99_rst_s  <= {v99_rst_s[0], bus_reset_n};
+        if (v99_disp_s[2])                                     v99_off_w68 <= 1'b0;
+        else if (~vdp_csw_n && bus_addr[1:0] == 2'b00)         v99_off_w68 <= 1'b1;
+        if (v99_disp_s[2] || ~v99_csw_n)                       v99_quiet <= 25'd0;
+        else if (~v99_quiet[24])                               v99_quiet <= v99_quiet + 25'd1;
         v99_seq_q  <= mb_vid_ctl[15:8];
         if (v99_key_lock != 21'd0) v99_key_lock <= v99_key_lock - 21'd1;
         if (mb_vid_ctl[15:8] != v99_seq_q) begin
@@ -4080,6 +4167,8 @@ assign keyboard_addr = ppi_port_c[3:0];
         end
         else if (v99_auto_en && v99_disp_s[1] & ~v99_disp_s[2])   // pantalla encendida: al V9990
             vdp_sel <= 1'b1;
+        else if (v99_back)                                        // fuera del programa V9990: al V9968
+            vdp_sel <= 1'b0;
         if (~v99_rst_s[1]) begin                               // reset del MSX: V9968 y rearmar
             vdp_sel        <= 1'b0;
             v99_auto_armed <= 1'b1;
@@ -4526,9 +4615,9 @@ assign O_sdram_addr = 13'd0; assign O_sdram_ba = 2'd0; assign O_sdram_dqm = 2'b1
     always @(posedge clk_86) v99_int86_rq <= v99_int_n;
     (* ASYNC_REG = "TRUE" *) reg [1:0] tr_v99int_s = 2'b11;
     always @(posedge clk_54m) tr_v99int_s <= {tr_v99int_s[0], v99_int86_rq};
-    wire tr_int_n = bus_int_n & tr_vint_s[1] & y8950_int_n & opl4_int_n & tr_v99int_s[1];
+    wire tr_int_n = bus_int_n & tr_vint_s[1] & y8950_int_n & opl4_int_n & tr_v99int_s[1] & midi_int_n;
 `else
-    wire tr_int_n = bus_int_n & tr_vint_s[1] & y8950_int_n & opl4_int_n & v99_int_n;
+    wire tr_int_n = bus_int_n & tr_vint_s[1] & y8950_int_n & opl4_int_n & v99_int_n & midi_int_n;
 `endif
 
     // ---- S1990 -> tr_cpu (27 -> 54 MHz con 2FF: son niveles casi estaticos) y tr_cpu -> S1990 ----
@@ -4591,7 +4680,7 @@ assign O_sdram_addr = 13'd0; assign O_sdram_ba = 2'd0; assign O_sdram_dqm = 2'b1
     );
     tr_rommap u_trrom (
         .clk(clk_54m), .tr_map(tr_map), .dram_mode(dram_mode_w), .mreq_n(bus_mreq_n), .rd_n(bus_rd_n), .rfsh_n(bus_rfsh_n), .a(bus_addr),
-        .s0(pri_slot_num[0]), .s3(pri_slot_num[SD_SLOT]), .e0(exp_slot0_num), .e3(exp_slotx_num),
+        .s0(pri_slot_num[0]), .s3(pri_slot_num[SD_SLOT]), .e0(exp_slot0_num), .e3(exp_slotx_num), .midi_gt(midi_msx_en),
         .req(trm_req), .addr(trm_addr), .ovr(trm_ovr), .ovd(trm_ovd)
     );
 `endif
@@ -4834,6 +4923,11 @@ assign O_sdram_addr = 13'd0; assign O_sdram_ba = 2'd0; assign O_sdram_dqm = 2'b1
 `endif
     end
     assign opll_req_n = ( o54_iorq_n == 1'b0 && o54_adr71 == 7'b0111110  &&  o54_wr_n == 1'b0 && o54_allow )  ? 1'b0 : 1'b1;    // I/O:7C-7Dh   / OPLL (YM2413)
+`ifdef MIDI_PL
+    // MIDI 2: captura de las escrituras del OPLL (solo mira el mismo strobe que el chip; no cambia lo que este ve)
+    opll_cap u_opcap (.clk(clk_54m), .rst_n(bus_reset_n), .en(mi_op_cap), .req_n(opll_req_n), .a0(o54_a0), .din(o54_din),
+                      .take(mi_op_take), .ev_v(mi_op_v), .ev_reg(mi_op_reg), .ev_dat(mi_op_dat));
+`endif
 
 `ifdef ENABLE_OPLL
     // 23/09/2026: el OPLL es IKAOPLL (Raki, github.com/ika-musume/IKAOPLL, BSD-2; fpga/ikaopll), reconstruido
@@ -5793,6 +5887,9 @@ assign O_sdram_addr = 13'd0; assign O_sdram_ba = 2'd0; assign O_sdram_dqm = 2'b1
         .mem_rdata   (weng_rdata),
         .mem_rword   (weng_rword),    // _104: palabra (cache de palabra)
         .mem_done_t  (weng_done),
+`ifdef MIDI_PL
+        .ao_en(mi_o4_en), .ao_all(mi_o4_all), .ao_v(ao_v), .ao_d(ao_d), .ao_pop(ao_pop), .ao_app(ao_app), .ao_rej(ao_rej), .ao_st(ao_st),   // MIDI 2: camino ARM -> OPL4
+`endif
         .diag        (wdbg_diag_eng),
         // _114diag: estado del video a la telemetria (COM11). {pll27_lock,
         // frame_cnt[2:0]} del modo activo; opl4_pcm lo cruza a clk_eng.
@@ -5803,6 +5900,9 @@ assign O_sdram_addr = 13'd0; assign O_sdram_ba = 2'd0; assign O_sdram_dqm = 2'b1
     assign opl4pcm_rd_w   = 1'b0;
     assign opl4pcm_dout   = 8'hFF;
     assign opl4pcm_wait_n = 1'b1;
+`ifdef MIDI_PL
+    assign ao_pop = ao_v;  assign ao_app = 1'b0;  assign ao_rej = 1'b0;  assign ao_st = 4'd0;   // MIDI 2: sin motor de ondas el camino ARM -> OPL4 se traga las entradas
+`endif
     assign opl4wave_status = 2'b00;
     assign opl4pcm_l = 16'sd0;
     assign opl4_mixfm = 6'd0;   // _110: sin motor, FM a 0dB
@@ -6206,10 +6306,10 @@ assign O_sdram_addr = 13'd0; assign O_sdram_ba = 2'd0; assign O_sdram_dqm = 2'b1
     // Y8950 en 5249 (medido) => el OPLL vale 0,746 de una portadora de
     // MSX-Audio. En el MSXimus las dos valen 4095 (mismo jtopl_acc, INW=13):
     // el OPLL entraba +2,6 dB de mas. x3/4 = -2,5 dB.
-    wire signed [15:0] opll_s    = $signed(jt2413_wav);
+    wire signed [15:0] opll_s    = mi_opm_27[1] ? 16'sd0 : $signed(jt2413_wav);          // MIDI 2: op_mute silencia el OPLL (MIDI-PAC)
     wire        [15:0] opll_term = (opll_s >>> 1) + (opll_s >>> 2);
-    wire signed [15:0] opll_sl   = $signed(jt2413_wav_l);                // 23/09: los lados, con el mismo x3/4
-    wire signed [15:0] opll_sr   = $signed(jt2413_wav_r);
+    wire signed [15:0] opll_sl   = mi_opm_27[1] ? 16'sd0 : $signed(jt2413_wav_l);                // 23/09: los lados, con el mismo x3/4
+    wire signed [15:0] opll_sr   = mi_opm_27[1] ? 16'sd0 : $signed(jt2413_wav_r);
     wire        [15:0] opll_term_l = (opll_sl >>> 1) + (opll_sl >>> 2);
     wire        [15:0] opll_term_r = (opll_sr >>> 1) + (opll_sr >>> 2);
 
@@ -6407,6 +6507,20 @@ assign O_sdram_addr = 13'd0; assign O_sdram_ba = 2'd0; assign O_sdram_dqm = 2'b1
     end
     wire signed [18:0] mx_wg_l  = mixk(wg_l_sel, mk_wg);      // ZYNQ V3.7: canal 7 = WaveGame
     wire signed [18:0] mx_wg_r  = mixk(wg_r_sel, mk_wg);
+    // MIDI (docs/tecnica/18-midi.md): fila "MIDI" del mezclador; su nivel k/8 viene de MIDI_BASE+0x20 (no del puerto #44: solo direcciona 7 canales). Estereo siempre; en mono, la media
+    wire signed [19:0] mi_sum   = {mi_smp_l_27[18], mi_smp_l_27} + {mi_smp_r_27[18], mi_smp_r_27};
+    reg  signed [18:0] mi_l_sel = 19'sd0, mi_r_sel = 19'sd0;
+    always @(posedge clk_27m) begin
+        mi_l_sel <= config_enable_stereo ? mi_smp_l_27 : mi_sum[19:1];
+        mi_r_sel <= config_enable_stereo ? mi_smp_r_27 : mi_sum[19:1];
+    end
+`ifdef ENABLE_DUAL
+    wire [3:0] mk_mi = mi_lvl_27 & {4{~a_mute_27}};      // Dual: A en silencio = su MIDI a nivel 0 (el MIDI es de A)
+`else
+    wire [3:0] mk_mi = mi_lvl_27;
+`endif
+    wire signed [18:0] mx_mi_l  = mixk(mi_l_sel, mk_mi);
+    wire signed [18:0] mx_mi_r  = mixk(mi_r_sel, mk_mi);
     // _180: suma propia del OPL4 (FM + wave), fuera de la ganancia maestra (|fm| < 2^15, |pcm| <= 2^16 con el x2 de
     // o4gain: 98303 < 2^17; 19 bits de margen)
     wire signed [18:0] o4mix_l    = mx_o4fmL + mx_o4pl;   // 23/09: FM por lados; 13/10/2026: 19 bits (antes 17: el PCM ya no es >>1)
@@ -6480,8 +6594,8 @@ assign O_sdram_addr = 13'd0; assign O_sdram_ba = 2'd0; assign O_sdram_dqm = 2'b1
     always @ (posedge clk_27m) begin
         // _180: gmul solo al grupo clasico; el OPL4 entra x1 (sin tocar).
         // Rango: gmul max +-2097144 + OPL4 +-98303 (FM +-32767 + wave x2 +-65536; 19 bits) < 2^22: cabe en 23 bits.
-        snd_g_l <= gmul(snd_mix_l) + {{4{snd_o4_l[18]}}, snd_o4_l} + {{4{mx_wg_l[18]}}, mx_wg_l} + {{4{tp_snd_27[18]}}, tp_snd_27};   // ZYNQ: + WaveGame (x1..x8 desde el ARM, x k/8 del mezclador) + monitor de la cinta (+-1536); rango 2097144+262143+262144+1536 < 2^22
-        snd_g_r <= gmul(snd_mix_r) + {{4{snd_o4_r[18]}}, snd_o4_r} + {{4{mx_wg_r[18]}}, mx_wg_r} + {{4{tp_snd_27[18]}}, tp_snd_27};   // 23/09: WaveGame con su canal derecho
+        snd_g_l <= gmul(snd_mix_l) + {{4{snd_o4_l[18]}}, snd_o4_l} + {{4{mx_wg_l[18]}}, mx_wg_l} + {{4{mx_mi_l[18]}}, mx_mi_l} + {{4{tp_snd_27[18]}}, tp_snd_27};   // MIDI (32 kHz del ARM, +-262144) cabe: 2097144+262143+262144+262144+1536 < 2^22. ZYNQ: + WaveGame (x1..x8 desde el ARM, x k/8 del mezclador) + monitor de la cinta (+-1536); rango 2097144+262143+262144+1536 < 2^22
+        snd_g_r <= gmul(snd_mix_r) + {{4{snd_o4_r[18]}}, snd_o4_r} + {{4{mx_wg_r[18]}}, mx_wg_r} + {{4{mx_mi_r[18]}}, mx_mi_r} + {{4{tp_snd_27[18]}}, tp_snd_27};   // 23/09: WaveGame con su canal derecho
     end
 
     always @ (posedge clk_27m) begin
@@ -8493,6 +8607,30 @@ reg [1:0]  sd_wr_seq     = 2'd0;    // rueda con cada escritura: una linea
     assign s1990_turbo_val = 1'b0;
 `endif
 
+    // ---- 18/11/2026: CINTA RAPIDA. El trap de las entradas de casete de la BIOS (tape_trap.v) ----
+`ifdef ENABLE_DUAL
+    wire [127:0] tq_kbd = kbd_a;
+`else
+    wire [127:0] tq_kbd = keyboard;
+`endif
+    reg  [1:0]  tq_brk_s = 2'b00;                                         // CTRL (104) + STOP (71, Bloq Despl) a clk_54m
+    always @(posedge clk_54m) tq_brk_s <= {tq_brk_s[0], tq_kbd[104] & tq_kbd[71]};
+    tape_trap tape_trap (
+        .clk(clk_54m), .rst_n(bus_reset_n),
+        .addr(bus_addr), .mreq_n(bus_mreq_n), .rd_n(bus_rd_n), .m1_n(bus_m1_n),
+        .bios_sel(!tr_map && pri_slot_num[0] && exp_slot0_num[0]),
+        .en(tq_en), .fast(tq_fast), .res(tq_res), .ack(tq_ack), .brk(tq_brk_s[1]),
+        .tb_have(tb_have), .tb_ent(tb_ent), .tb_pop(tb_pop),
+        .ovr(tq_ovr), .dat(tq_dat),
+        .seq(tq_seq), .kind(tq_kind), .waiting(tq_wait)
+    );
+    // modo rapido y el Z80 lee el CASRD (registro 14 del PSG) fuera del trap: un cargador propio tras una TAPION rapida.
+    // El ARM lo ve en la telemetria y pasa la cinta a pulsos en el punto exacto (se borra al dejar el modo rapido).
+    always @(posedge clk_54m) begin
+        if (!tq_fast) tq_casrd <= 1'b0;
+        else if (psg_req_r && psg_addr_latch == 4'd14 && !tq_ovr) tq_casrd <= 1'b1;
+    end
+
     usb_keyboard_msx usb_keyboard_msx
     (
         .CLK (clk_27m),
@@ -8581,7 +8719,15 @@ reg [1:0]  sd_wr_seq     = 2'd0;    // rueda con cada escritura: una linea
 `endif
         .wg_smp(wg_smp),                    // WaveGame: voz PCM servida del anillo de la DDR (MBOX+0x80000)
         .wg_smp_r(wg_smp_r),                // 23/09: canal derecho (estereo)
+`ifdef MIDI_PL
+        .mi_tx_stb(midi_tx_stb), .mi_tx_byte(midi_tx_byte), .mi_tx_src(midi_tx_src), .mi_act(midi_act),   // MIDI: bytes de midi_if -> anillo de la DDR (MIDI_BASE 0x1FFC0000)
+        .mi_mm_en(midi_mm_en), .mi_msx_en(midi_msx_en), .mi_lvl(mi_lvl), .mi_smp_l(mi_smp_l), .mi_smp_r(mi_smp_r),   // control del ARM y PCM de vuelta (32 kHz)
+        .mi_op_v(mi_op_v), .mi_op_reg(mi_op_reg), .mi_op_dat(mi_op_dat), .mi_op_take(mi_op_take), .mi_op_cap(mi_op_cap), .mi_op_mute(mi_op_mute), .mi_o4_en(mi_o4_en), .mi_o4_all(mi_o4_all),   // MIDI 2: captura del OPLL, silencio y camino OPL4
+        .ao_v(ao_v), .ao_d(ao_d), .ao_pop(ao_pop), .ao_app(ao_app), .ao_rej(ao_rej), .ao_st(ao_st),
+`endif
         .tape_in(tape_in), .tape_play(tape_play), .tape_mon(tape_mon), .tape_nonextor(tape_nonextor), .tape_motor(~ppi_port_c[4]),   // Z1.1 cinta virtual (anillo MBOX+0xA0000, ctl +0x28)
+        .tq_en(tq_en), .tq_fast(tq_fast), .tq_res(tq_res), .tq_ack(tq_ack), .tb_have(tb_have), .tb_ent(tb_ent), .tb_pop(tb_pop),   // 18/11/2026 cinta rapida
+        .tq_seq(tq_seq), .tq_kind(tq_kind), .tq_casrd(tq_casrd), .tq_wait(tq_wait),
         `ifdef ENABLE_TR
         .trace_arm(vtr_arm), .trace_auxonly(vtr_auxonly), .trace_full(mb_vid_ctl[0] ? vtr_full : tr_trc_full), .trace_rd_addr(vtr_rd_addr), .trace_rd_data(mb_vid_ctl[0] ? vtr_rd_data : tr_trc_data),   // MBOX+0x2C bit 0 = 1: el volcado es el del trazador del VDP (vdp_trace)
           // TR: el anillo es el trazador de bus de tr_cpu
@@ -8612,7 +8758,7 @@ reg [1:0]  sd_wr_seq     = 2'd0;    // rueda con cada escritura: una linea
         // dice "R800 ROM", "R800 DRAM" o "Z80" (osd_info.c). Antes esos bits eran 0 y la CPU solo se veia con la telemetria de TR_DEBUG.
         .tel_vmiss(tr_tel_d), .tel_vdrops({tr_tel_c[31:16], tr_r800_cur, dram_mode_w, 4'd0, vtr_wp}),   // +0x6C / +0x68 (TR): ver tr_cpu.v
 `else
-        .tel_vmiss(v68dbg_miss), .tel_vdrops(v68dbg_drops),   // +0x68: fallos y drops del shim de VRAM (artefactos de 8 px)
+        .tel_vmiss(v68dbg_miss), .tel_vdrops({v68_orphan, v68dbg_drops[15:0]}),   // +0x68: {datos de lectura huerfanos del V9968 (22/11), escrituras tiradas por la cola llena del shim}
 `endif   // +0x68: fallos y drops del shim de VRAM (artefactos de 8 px)
         .M_AWID(hp2_awid), .M_AWADDR(hp2_awaddr), .M_AWLEN(hp2_awlen), .M_AWSIZE(hp2_awsize),
         .M_AWBURST(hp2_awburst), .M_AWLOCK(hp2_awlock), .M_AWCACHE(hp2_awcache), .M_AWPROT(hp2_awprot),

@@ -62,7 +62,9 @@ module T9990_CLOCK (
     // B4   14.3  1   1    0    X
     // B5   21.5  X   X    1    0       (MSXimus Z 29/10/2026: 640 puntos a 21 MHz 1/1, 848 por linea, 440 lineas = 25,3 kHz / 57,6 Hz;
     //                                   MCS y DCKM no cuentan, como en el chip: el maestro es el de 21 MHz y el punto es el maestro)
-    // B6   25.2  X   X    1    1       (unsupport)
+    // B6   21.5  X   X    1    1       (MSXimus Z 28/11/2026: 640 x 480 con el maestro de 21 MHz 1/1 como B5, 728 por linea y 492
+    //                                   lineas = 29,5 kHz / 59,96 Hz; en el chip 25,175 MHz, 800 x 525. El puente reescala a 720p,
+    //                                   asi que solo cuenta que el cuadro vaya a 60 Hz y que el punto vaya en fase con las ranuras)
     // B7   21.5  0   2    0    X       (MSXimus Z 28/10/2026: 1024 puntos, un punto por ciclo de 21 MHz)
 
     /***************************************************************
@@ -89,7 +91,10 @@ module T9990_CLOCK (
     // de fijo) y el bitmap sale con columnas de puntos; openMSX y el chip real ignoran C25M fuera de
     // los modos HSCN.
     // 29/10/2026 (B5): con HSCN y C25M = 0 el maestro es el de 21 MHz aunque MCS diga 14.
-    assign CLK_MASTER_EN = ((REG.C25M == T9990_REG::C25M_25MHZ && REG.HSCN) ? CLK_25M_EN : (REG.MCS == T9990_REG::MCS_14MHZ && !REG.HSCN) ? CLK_14M_EN : CLK_21M_EN);
+    // 28/11/2026 (B6): con C25M = 1 tambien. Con el enable fraccionario de 25 MHz el punto no va en fase con MEM_REQ
+    // (c16 0..15) y el bitmap salia con columnas de puntos; el cuadro de B6 se ajusta a 60 Hz con la linea y el numero
+    // de lineas (T9990_TIMING, H648 / V480). CLK_25M_EN ya no se usa.
+    assign CLK_MASTER_EN = ((REG.MCS == T9990_REG::MCS_14MHZ && !REG.HSCN) ? CLK_14M_EN : CLK_21M_EN);
 
     /***************************************************************
      * マスタークロックを分周

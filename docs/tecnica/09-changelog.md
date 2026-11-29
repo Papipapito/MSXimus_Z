@@ -3,6 +3,232 @@
 Qué trae cada versión del MSXimus Z, de la más nueva a la más antigua. Las versiones grandes salen en la
 [release de GitHub](https://github.com/Papipapito/MSXimus_Z/releases); todas, por la actualización por red (F12 → U).
 
+## Z1.5.3 — 29/11/2026 · oficial y beta (la red y GitHub) · la HDMI vuelve sola al V9968; V9990 B2 a 16 bpp
+
+**Versión oficial**: publicada el 29/11/2026 en los **dos canales** de msx.barcelona y en la release de GitHub. Sustituye a la oficial **Z1.4.11** (15/11) y a la Z1.4.9 como release de GitHub: la Z1.5.0 se preparó para eso pero solo llegó a salir en el canal beta, así que esta reúne todo lo de las betas Z1.4.12 a Z1.5.3 (lo que trae frente a la Z1.4.11, en la Z1.5.0 de abajo, más las Z1.5.1 a Z1.5.3). La oficial es la beta Z1.5.3 con solo el `ota_info` cambiado (canal oficial, misma serie; guion `archivo/release/build_z153_oficial.py`, que lo comprueba partición a partición); los perfiles son los mismos ficheros. Notas, manifiestos y SHA-256 en `archivo/release/z1.5.3/`. **Tras actualizar hay que volver a bajar los perfiles** (F12 → P → S, **A**). El aviso de la Z1.5.0 para las placas con la Z1.4.11 en la ranura B vale igual para esta.
+
+**En placa** (29/11, beta): los modos de V99MODOS (la ROM, pasando sola por todos) salen bien, B2 a 16 bpp incluido; la actualización por red de la Z1.5.2 a la Z1.5.3 funciona. Una vez, al acabar de grabar, el teclado dejó de responder antes de pulsar R (ni F12); al repetirlo con JTAG no volvió a pasar: queda anotado para mirarlo con el registro del ARM si se repite.
+
+Serie 2026112904, canal beta (guion `archivo/release/build_z153.py`). Sobre la Z1.5.2 beta (serie 2026112903): el FSBL, el companion (Hito 0), el pack y la tabla de ondas son los de la Z1.5.2 byte a byte. Cambia el PL del estándar, el de Música y el de TRV (`FPGA_PATCH` 3); TR, Dual, ZX y CPC llevan el PL de la Z1.5.2, resellado.
+
+- **La HDMI vuelve sola al V9968 al salir de un programa V9990** (`top_zynq.v`, junto a `vdp_sel`). Antes se quedaba en el V9990 apagado (pantalla blanca o negra) hasta pulsar Pausa. Vuelve cuando se juntan tres cosas: DISP del V9990 a 0, una escritura de la CPU en el puerto de datos del V9968 (98h y espejos) desde que se apagó, y el V9990 sin escrituras (60h-6Fh) durante 2^24 ciclos de 54 MHz (0,31 s). Solo si el automático está armado (Pausa y el buzón siguen mandando). La versión antigua, con vuelta tras 2 s de apagado, daba dos saltos por cada cambio de fase de GNG; un juego que apaga la pantalla para cargar no escribe en 98h, y V99MODOS entre modo y modo sigue escribiendo en el V9990.
+- **V99MODOS.COM**: el mensaje de salida ya no pide Pausa.
+- **V9990: B2 a 16 bpp** (`t9990_timing.sv`, tabla de 384 puntos a 16 bpp). La dirección del bitmap sale del contador de puntos en el momento de cada petición, y con el maestro de 14 MHz la ranura de VRAM dura 4/3 de punto. Las 8 peticiones iban por parejas en ranuras seguidas (0-1, 3-4, 6-7, 9-10) y las dos de cada pareja caían en el mismo par de puntos: la segunda palabra de cada 4 puntos salía repetida de la primera, con el texto fino roto y el marco corrido (vídeo de la ROM de V99MODOS en placa con la Z1.5.2). Ahora van en 0, 2, 3, 5, 6, 8, 9 y 11. `tb_v9990_chain` con la traza de openMSX de B2 a 16 bpp: antes el mismo defecto que en placa; ahora los 92 160 puntos iguales a la VRAM. El resto de modos usa otras tablas y no cambia.
+- Banco: el bloque de conmutación de `top_zynq.v`, sacado tal cual, con 10 casos (ida, apagado sin 98h, apagado con escrituras en 99h, 98h con el V9990 activo, vuelta a los 0,45 s, Pausa, reset). Vivado: estándar WNS +0,585 / WHS +0,036, Música +0,863 / +0,036, TRV +0,596 / +0,036 ns; todo cumple. Lo probado en placa, arriba.
+
+## Z1.5.2 — 29/11/2026 · beta (solo la red) · V9990: color 0 a 2 y 4 bpp
+
+Serie 2026112903, canal beta (guion `archivo/release/build_z152.py`). Sobre la Z1.5.1 beta (serie 2026112902): el FSBL, el companion (Hito 0), el pack y la tabla de ondas son los de la Z1.5.1 byte a byte. Cambia el PL del estándar, el de Música y el de TRV (`FPGA_PATCH` 2); TR, Dual, ZX y CPC llevan el PL de la Z1.5.1, resellado.
+
+- **V9990: el color 0 a 2 y 4 bpp** (`t9990_color_decode.sv`). En los modos de paleta a 2 y 4 bpp, y en P1 y P2, la salida de color directo se quedaba con el último color de un modo BD16, BD8 o YJK anterior. El selector la sacaba en los puntos de color 0 y en los que marca el PRI retrasado: en placa, con V99MODOS, el fondo de B3 a B7 salía naranja, rojo o blanco según el modo de antes, P1 y P2 con los cuadros negros en blanco, y el texto fino de B2 y B4 a trozos. Ahora, sin color directo, esa salida va transparente y manda la paleta. Visto con las fotos de la placa de la Z1.5.1 y reproducido en `tb_v9990_chain` con la traza de openMSX de B2 a 16 bpp seguida de B3 a 2 bpp: con el arreglo, la imagen sale igual píxel a píxel que B3 sola.
+- **V99MODOS.COM: 29 pantallas**. Fuera B4 a 8 bpp, BD8 y 16 bpp, y B7 a 8 bpp: el V9990 no los tiene (manual de Yamaha, 8.2: B4 a B6 solo a 2 y 4 bpp; B7, igual). B4 a 16 bpp salía con el texto duplicado y costuras porque ni cabe en las ranuras de la VRAM.
+- Bancos: `tb_v9990_b6` (2 y 4 bpp), `tb_t9990_ys` y `tb_t9990_palette` siguen bien; las 29 pantallas, en openMSX. Vivado: estándar WNS +1,018 / WHS +0,015, Música +1,016 / +0,036, TRV +0,481 / +0,058 ns; todo cumple. **Sin probar en placa.**
+- Pendiente (hecho en la Z1.5.3): al salir de V99MODOS con ESC la HDMI se queda en el V9990 apagado (pantalla blanca): el cambio automático va al V9990 cuando se enciende su pantalla y solo vuelve con Pausa o con un reset.
+
+## Z1.5.1 — 29/11/2026 · beta (solo la red) · V9990 en B6; programa de prueba de modos
+
+Serie 2026112902, canal beta, publicada el 29/11/2026 en msx.barcelona (guion `archivo/release/build_z151.py`). Primera de la línea Z1.5 (`FPGA_VERSION` A5, `FPGA_PATCH` 1). **Sobre la Z1.5.0 beta** (serie 2026112501): el FSBL, el companion (el del Hito 0 de perfiles), el pack y la tabla de ondas son los de la Z1.5.0 byte a byte (lo comprueba el guion). Cambia el PL del estándar, el de Música y el de TRV (los que llevan V9990); TR, Dual, ZX y CPC llevan el PL de la Z1.5.0, resellado.
+
+Ese mismo día salió antes una Z1.5.1 con la serie 2026112901 montada por error sobre la Z1.4.26, sin el companion del Hito 0 (la beta tenía la Z1.4.27): estuvo poco rato en la web y la de la serie 2026112902 la sustituye. Una placa que la cogiera ve la 2026112902 como nueva y actualiza.
+
+- **V9990: modo B6 (640 × 480) por la HDMI**. Era el único modo bitmap que el puente no capturaba. B6 va con el maestro de 21 MHz, como B5 y B7, y no con el de 25,175 MHz del chip: el punto va así en fase con las ranuras de la VRAM. El cuadro se ajusta a 60 Hz con la línea y el número de líneas: 728 puntos × 492 líneas = 59,96 Hz (en el chip, 800 × 525). Se ve a ×2 en horizontal y ×1,5 en vertical, a pantalla completa (1280 × 720). El paso automático de la HDMI al V9990 ya funciona con todos los modos. Detalle en [13-v9990-geo3d.md](13-v9990-geo3d.md).
+- **V9990: la cuenta del bitmap a 0 en las líneas de VR** (`t9990_timing.sv`). La cuenta pasaba entera a la primera línea de imagen y se pedía una palabra del bitmap antes de tiempo. Con el borrado izquierdo corto de B6, la línea 0 salía corrida 8 puntos a 4 bpp. En los demás modos la imagen no cambia (comparado con `run_t9990_timing.sh` contra la Z1.4.26): solo hay unas 6 lecturas de VRAM menos por cuadro.
+- **V99MODOS.COM** (`tools/msx/v99modos/`): recorre los 33 modos del V9990 (P1, P2 y B1 a B7, a 2, 4, 8 y 16 bpp, BD8, YJK, YUV, entrelazado y PAL). En cada uno pinta su nombre, su resolución y sus colores con el comando CMMC del propio V9990, una rejilla con todos los colores del modo y un marco de un punto en los cuatro bordes. La misma descripción sale en la pantalla de MSX-DOS. Tecla: siguiente; cursor izquierda: anterior; ESC: salir. No va en el BOOT.bin: se copia a la tarjeta.
+- Bancos: `tb_v9990_b6` (`run_v9990_b6.sh`), la cadena entera con un patrón de 640 × 480 a 2 y 4 bpp, y B5 de referencia. Las 33 pantallas de V99MODOS, probadas en openMSX con el GFX9000. La de B6, también por la cadena RTL del V9990 (traza de openMSX). Vivado: estándar WNS +0,503 / WHS +0,034, Música +1,037 / +0,025, TRV +0,280 / +0,036 ns; todo cumple. **Sin probar en placa.**
+
+## Z1.5.0 — 25/11/2026 · beta (solo la red) · Reúne las betas Z1.4.12 a Z1.4.27
+
+Serie 2026112501. **Preparada para los dos canales y GitHub, pero solo se publicó en el canal beta**: la oficial y la release de GitHub llegaron con la Z1.5.3. Preparada el 25/11/2026 (guion `archivo/release/build_z150.py`; notas, manifiestos y pasos en `archivo/release/z1.5.0/`). Es **la beta Z1.4.27 byte a byte** con solo el `ota_info` cambiado (versión, serie, fecha y canal; lo comprueba el guion): el FSBL, el PL estándar (`FPGA_PATCH` 13), el companion (el del Hito 0 de perfiles), el pack de BIOS y la tabla de ondas son los de la Z1.4.27. Los seis perfiles (MUSICA, DUAL, TR, TRV, ZX y CPC) son los de la Z1.4.27 con la cabecera resellada (serie y versión). Sustituyó a la beta Z1.4.27; la oficial **Z1.4.11** y la release Z1.4.9 de GitHub siguieron hasta la Z1.5.3. La cabecera del panel F12 y la OLED dicen «Z1.5.0» y Ajustes «Z1.5» (con el tercer número a 0 el menú no pinta el «.0»: `ota_menu_version` y la rutina del menú, `OR A; RET Z`); `INP(&H29)` da 13 en el estándar, Música, TR y TRV.
+
+Lo que trae frente a la Z1.4.11 (el detalle, en cada beta de abajo):
+
+- **MIDI interno** (Z1.4.12 y Z1.4.13, [capítulo 18](18-midi.md)): el MSX ve el MC6850 del Music Module y la MSX-MIDI (8251/8253), y los mensajes los toca un sintetizador en el núcleo 1 del ARM: **MT-32 / CM-32L** (Munt, con las ROM de Roland de `/MT32/`), **General MIDI** (un SoundFont `.sf2` de `/MIDI/`) u **OPL4** (la parte de ondas del OPL4 con la YRW801). **MIDI-PAC**: el FM (OPLL) convertido a MIDI. Página **MIDI** en el panel F12 (tecla M): entrada, sonido y volumen, guardados en la QSPI.
+- **Perfil Amstrad CPC 6128** (id `CPC`, Z1.4.12, [capítulo 17](17-perfil-cpc.md)): discos `.DSK` en A: y B: y cintas `.CDT` desde su página del panel F12. **Sin probar en placa.**
+- **V9968 al día con HRA! v0.99.10** (Z1.4.17: scroll R#26/R#27 como el V9958, arreglos de los comandos, sprites y SCREEN 10-12) y **VRAM de 4 MB** en 16 bancos (Z1.4.18, HRA! v0.99.11; R#28-R#30; `VRAM4MB.COM` en el kit de la SD).
+- **Juegos arreglados**: *Rescate Atlántida* sin rayas en los muñecos (Z1.4.25, escritura tras una puesta de dirección de lectura en el V9968) y *North & South* carga y arranca desde la cinta (Z1.4.26, espejo de la BIOS en la página 0 de los subslots 0-1 a 0-3).
+- **Cintas** ([capítulo 10](10-cinta.md)): **carga rápida** por la BIOS (Z1.4.18: el PL atrapa TAPION/TAPIN/TAPIOF); en el menú RETURN = rápida y **SHIFT + RETURN = velocidad normal** (Z1.4.23); **multicarga**: las caras de un juego se agrupan y, en rápida, entra la siguiente sola; F12 abre la lista de caras (Z1.4.24); tecla **H** de la página de información para lanzar las cintas a 50 Hz (Z1.4.24; con el PL de esta versión todavía no hace efecto, ver la Z1.4.24).
+- **File-Hunter**: **D** = solo bajar, sin lanzar (Z1.4.24).
+- **Ratón USB con rueda**: la rueda cambia la velocidad del puntero en 12 pasos y se guarda (Z1.4.25).
+- **Perfiles** (Z1.4.12 y Hito 0 de la Z1.4.27, [manual, capítulo 12, §9 y §9.1](../manual/12-actualizar.md)): con la tarjeta de TF1 llena de perfiles de una versión anterior, bajar uno libera uno de ellos; la actualización lee hasta 24 perfiles del servidor y la lista del panel F12 va en 7 filas con desplazamiento; con la tarjeta 6/6 se puede actualizar o volver a bajar un perfil que ya está (salvo el que corre); la tecla **A** solo baja los nuevos que caben; **D** no borra durante una descarga; avisos *Se liberó X para hacer sitio* y *X ya no está en la tarjeta*.
+- **Actualización**: una ranura B recién grabada solo la confirma ella misma al arrancar (Z1.4.12).
+- **Menú**: es el clásico de texto, como en la Z1.4.11 (el menú gráfico de las betas Z1.4.16 a Z1.4.22 se quitó en la Z1.4.23 y se retomará más adelante).
+- **Perfil Dual**: lleva el PL de la Z1.4.17 (no ruta con las fuentes de hoy): sin MIDI, sin VRAM de 4 MB, sin cinta rápida y sin los arreglos del V9968 y de la página 0 de las Z1.4.25 y Z1.4.26. ZX y CPC llevan el PL de la Z1.4.12.
+
+**Tras actualizar hay que volver a bajar los perfiles** (F12 → P → S, **A**): un perfil solo se carga con el sistema de su misma serie.
+
+**En placa**: el MIDI (MT-32, General MIDI y OPL4, desde la SD con la Z1.4.13, 18/11), la Rescate Atlántida (Z1.4.25) y North & South con la cinta rápida (Z1.4.26, por JTAG: la cara 1A en rápida carga y arranca) están probados; la tecla H (50 Hz) se probó en la Z1.4.24 y no hace efecto con este PL. La Z1.4.27 (el Hito 0) y por tanto esta imagen, **sin probar en placa** a 25/11 (Albert la prueba esa misma noche). Sin probar en placa también el perfil CPC, la VRAM de 4 MB, la multicarga y la cinta a velocidad normal con SHIFT.
+
+**Placas con la Z1.4.11 o anterior que corren desde la ranura B**: su companion confirma la imagen recién grabada sin esperar a que arranque (el fallo que arregló la Z1.4.12). Si la Z1.5.0 no arrancase, la placa no vuelve sola a la A: se recupera arrancando desde la SD (SW1 en OFF-OFF) y grabando la A. Para tener la vuelta atrás completa, antes de actualizar se vuelve a la A (F12 → U, **F**, **F**, **R**) y se actualiza desde ella ([manual, capítulo 12, §7](../manual/12-actualizar.md)).
+
+## Z1.4.27 — 24/11/2026 · beta (solo la red) · Perfiles, Hito 0: hasta 24 en el servidor y reemplazo con la tarjeta llena
+
+Serie 2026112401, canal beta, publicada el 24/11/2026 en msx.barcelona (guion `archivo/release/build_z1427.py`). Es la Z1.4.26 con el companion nuevo: el FSBL, el PL estándar (`FPGA_PATCH` 13), el pack y la tabla de ondas son los de la Z1.4.26 byte a byte (lo comprueba el guion) y los seis perfiles van resellados (solo la cabecera). El formato MXPF v1 de la tarjeta no cambia (`MXPF_MAX_PERF` sigue en 6): las placas viejas leen las seis primeras líneas `perfil=` del manifiesto.
+
+- **La actualización lee hasta 24 perfiles del servidor** (`ota.c`, `MAX_PERF` 24; la cola pasa a 32 bits, con 8 bits el 9.º se perdía; avisa si descarta el 25.º).
+- **Reemplazo con la tarjeta llena** (`mxpf.c`, `victima()`): primero se libera uno de otra serie; el del mismo id de la serie actual, solo con la tarjeta 6/6 de la serie actual (reinstalar o actualizar sin borrar otro); nunca el que corre.
+- **Tecla A** (`cola_todos()`): actualiza los instalados que caben y solo encola nuevos mientras quede hueco; la tarjeta llena ya no corta la cola.
+- **Panel F12**: la lista del servidor va en 7 filas con desplazamiento; **D** bloqueada con una descarga en curso; avisos «Se liberó X» y «X ya no está en la tarjeta» (también desde la TF2); `MSX2PP` sale como *MSX2++*.
+- **Publicación** (`ota_publicar.py`, `ota_subir.py`): tope de 8 perfiles, orden obligatorio MUSICA DUAL TR TRV ZX CPC (como prefijo) y error si el manifiesto pasa de 7680 B.
+- Bancos: `perfil_ota` casos 20-29, `mxpf` con barridos de apagón del reemplazo, `tf2` (`t_llena_tf2`) y `test_publicar`; arreglados de paso los bancos que ya estaban rotos en la Z1.4.26 (dual, midi0, tf2, yrw801, zx). **Sin probar en placa.**
+
+## Z1.4.26 — 23/11/2026 · beta (solo la red) · North & South carga
+
+Serie 2026112301, canal beta, publicada el 23/11/2026 en msx.barcelona (guion `archivo/release/build_z1426.py`). Sobre la Z1.4.25; cambia solo el PL (estándar, Música, TR y TRV, `FPGA_PATCH` 13). El companion, el pack y la tabla de ondas son los de la Z1.4.25.
+
+- **Espejo de la BIOS en la página 0 de los subslots 0-1, 0-2 y 0-3** (`top_zynq.v`, `bios_req`). Antes esa página estaba vacía y leía FFh. El cargador de cinta de *North & South* (Infogrames/ERBE) busca RAM probando todos los subslots con ENASLT y el bit 7 siempre a 1. Con eso deja la página 0 del slot 0 en el subslot 0-3, restaura solo el A8h y hace EI. La primera interrupción leía FFh en 0038h y el Z80 se quedaba en un bucle de RST 38h: pantalla azul tras «Found», con la pila llenando las páginas 2 y 3 de 0039h. En un MSX2 con el slot 0 sin expandir la página 0 sigue siendo la BIOS. Con el espejo, aquí también, y la interrupción va al manejador de la BIOS. Diagnosticado con una foto de la placa colgada por JTAG (RAM del mapper y VRAM) y reproducido en openMSX con una máquina de slot 0 expandido y subslots vacíos: se cuelga igual, y con el espejo carga y arranca. Probado en placa por JTAG el 23/11 (cinta 1A en rápida, desde FHUNT): carga y arranca.
+- El Dual sigue con el PL de la Z1.4.17.
+## Z1.4.25 — 22/11/2026 · beta (solo la red) · Rescate Atlántida sin rayas; rueda del ratón
+
+Serie 2026112203, canal beta, publicada el 22/11/2026 en msx.barcelona (guion `archivo/release/build_z1425.py`). Sobre la Z1.4.24; cambian el PL (estándar, Música, TR y TRV, `FPGA_PATCH` 12) y el companion. El pack es el de la Z1.4.24.
+
+- **V9968: escritura tras una puesta de dirección de lectura** (`fpga/v9968/vdp_cpu_interface.v`, `ff_inc_rd`). En el V9938 y el TMS9918 poner una dirección de lectura hace una lectura anticipada que deja el puntero en A+1, y la escritura siguiente va al puntero actual. El V9968 pre-incrementaba también en ese caso y la primera escritura caía en A+2. Rescate Atlántida pone la dirección de lectura y escribe 208 bytes: los muñecos salían con tiras corridas un byte. Banco nuevo `tools/v9968_sim/tb_rescate.sv` (+RDWR); probado en placa por JTAG.
+- **V9968: filtro de datos de lectura huérfanos** (`w_rdata_ok`): un `vram_rdata_en` sin lectura pendiente ya no mueve la dirección; el contador sale en la telemetría +0x68 [31:16]. En la placa vale 0: es solo una defensa.
+- **Ratón USB con rueda** (`raton.c`, `usb_host.c`): la rueda cambia la velocidad del puntero en 12 pasos, de x0,25 a x4 (hacia delante, más rápido). Si el descriptor declara rueda, el ratón pasa a protocolo de informe 400 ms después de la última enumeración; si no, sigue en boot y la rueda se lee del 4.º byte cuando la hay. El nivel se guarda en el bloque de ajustes de la QSPI ([30], [31]) 2 s después del último cambio y se ve en F12, en la sección USB. Banco `tests/raton_host`.
+- El Dual sigue con el PL de la Z1.4.17 (no ruta con las fuentes de hoy): sin el arreglo del V9968.
+
+## Z1.4.24 — 22/11/2026 · beta (solo la red) · Cintas de varias caras; D = solo bajar
+
+Serie 2026112202, canal beta, publicada el 22/11/2026 en msx.barcelona (guion `archivo/release/build_z1424.py`). Sobre la Z1.4.23; cambian el companion y el menú clásico del pack (su ventana 0x6C000-0x73FFF).
+
+- **Multicarga** (`cinta_caras.c`, ver `10-cinta.md` §9): las caras de un juego (1A/1B/2A/2B, A1…B2, «(Side A)», «(Tape 1A …)» de TOSEC) se agrupan por el nombre. En rápida, al acabarse una cara entra la siguiente, y de la última se vuelve a la primera. F12 abre la lista de caras: Intro pone la elegida, 1-9 por número, R rebobina, I va a información, y C en información abre la cinta. Con los cargadores turbo y a velocidad normal, el cambio de cara se hace en F12. `ZX_NOM` sube de 80 a 160.
+- **File-Hunter: D = solo bajar** (`menu_main.asm`, `FH_NOLAUNCH`): baja el fichero a FHUNT y deja la carpeta con él marcado, sin lanzarlo. Vale para TSX, CAS, ROM y DSK.
+- **Cintas a 50 Hz** (`qspi_cfg.c` `cfg_50hz`, byte [14] bit 1 del bloque de ajustes; `tape.c`): en la página de información del F12, la tecla H alterna 50 / 60 Hz y se guarda. Con 50 Hz, al lanzar una cinta se teclea `VDP(10)=VDP(10) OR 2:` delante de la orden de carga (R#9 bit 1 y RG9SAV), y los juegos europeos van a su velocidad. Solo afecta a las cintas. **Ojo (probado en placa el 22/11):** con el PL actual no hace efecto, porque el V9968 ignora el bit NT de R#9 (`vdp_cpu_interface.v`, «NTSC-only» desde MSXimus _125). Hace falta un PL que haga caso del PAL.
+- La BIOS del MSXnano ya no cabe (`memory overflow`); el Z no la usa.
+
+## Z1.4.23 — 22/11/2026 · beta (solo la red) · Vuelve el menú de texto; cinta en dos velocidades
+
+Serie 2026112201, canal beta, publicada el 22/11/2026 en msx.barcelona (guion `archivo/release/build_z1423.py`). Sobre la Z1.4.22; cambian el companion y el menú clásico del pack (su ventana 0x6C000-0x73FFF).
+
+- **Fuera el menú gráfico** (se retomará más adelante): el menú clásico vuelve a ser el de texto de siempre, sin `nui_key`, `nui_chk`, `nui_initxt` ni la tecla I, y la ayuda vuelve a decir solo "H: esta ayuda". El companion ya no sirve los sectores virtuales FFFD0000h (`#ifdef MENU2_GRAFICO`, sin definir) y es 13 KB más pequeño. El código del menú gráfico se queda en `bios/menu2` para cuando se vuelva a él.
+- **Cinta en dos velocidades** (CAS y TSX): RETURN = carga rápida (la de la Z1.4.18: el PL atrapa TAPION/TAPIN/TAPIOF y los bloques estándar llegan como bytes al instante); **SHIFT + RETURN = velocidad normal** (los pulsos de siempre, para cargadores que la rápida no lleve bien). El menú manda 'T','L' en vez de 'T','S' y el companion llama a `tape_rapida(0)` antes de arrancar la cinta. La ayuda (H) lo dice en la fila 16.
+- Comprobado en el PC con el `tape.c` real: por la vía rápida y por pulsos, 007, 1x2, 747 y AMC (TSX y CAS) y A.R.C.O.S. (TSX) salen byte a byte iguales; las pruebas sintéticas de la cinta rápida (con la opción apagada) y el banco del trap del PL (`tb_tape_trap.v`), bien. No probado en placa.
+
+## Z1.4.22 — 21/11/2026 · beta (solo la red) · Sin modo texto
+
+Serie 2026112103, canal beta, publicada el 21/11/2026 en msx.barcelona (guion `archivo/release/build_z1422.py`). Sobre la Z1.4.21; cambian el companion y el menú clásico del pack (su ventana 0x6C000-0x73FFF; el resto del pack, byte a byte).
+
+- **Ya no se ve la pantalla de texto antes de las pantallas del clásico** (Ajustes, lanzar una ROM o un disco, ayuda…). Con el menú nuevo activo, `init_screen` y `cls_browser` ya no hacen INITXT: `nui_initxt` (página 1) solo borra las tablas de nombres y de parpadeo, y el VDP se queda en SCREEN 7. El menú nuevo sale a esas pantallas sin cambiar de modo (`Leave` → `MirVideo`): el navegador sigue a la vista (también mientras se carga una ROM) y el calco pinta la pantalla del clásico cuando este espera la tecla, con la pantalla apagada solo mientras repinta (unos 0,27 s; antes `VDP_SetMode` la encendía y se veía pintarse fila a fila). Probado en openMSX: el VDP no sale de SCREEN 7 en ningún cuadro.
+- **La T (pruebas)** pasa al menú clásico en texto (espera con CHGET, sin calco); I vuelve al nuevo.
+- Sitio: en castellano la página 1 queda a 1 byte; se acortó la cadena del disquete USB.
+
+## Z1.4.21 — 21/11/2026 · beta (solo la red) · Solo el menú gráfico y tecla de orden
+
+Serie 2026112102, canal beta, publicada el 21/11/2026 en msx.barcelona (guion `archivo/release/build_z1421.py`). Sobre la Z1.4.20; solo cambia el companion (la imagen del menú nuevo).
+
+- **Sin menú clásico:** el navegador ya no ofrece la **C**. El clásico solo queda de reserva (companion sin menú nuevo, perfiles TR y TRV).
+- **Tecla O: orden de la lista** en ciclo, nombre A-Z (el de siempre), Z-A, tamaño (el más grande primero) y tipo, con las carpetas primero; el pie enseña el orden (donde estaba "C Clásico"). Reordena el índice `SORT_IDX` del clásico, así que entrar y lanzar no cambian; la selección se queda en la misma entrada. Vuelve a A-Z en cada arranque del menú; los resultados de File-Hunter no se reordenan. Probado en openMSX con la imagen real (los cuatro órdenes y la selección).
+- La imagen pasa de 12 KB: el código puede llegar a B3FFh y las variables van de B400h a BFAEh.
+
+## Z1.4.20 — 21/11/2026 · beta (solo la red) · Arreglo al entrar en una carpeta
+
+Serie 2026112101, canal beta, publicada el 21/11/2026 en msx.barcelona (guion `archivo/release/build_z1420.py`). Sobre la Z1.4.19; solo cambia el companion (el bloque de arranque del menú nuevo).
+
+- **Al entrar en una carpeta desde el menú nuevo salía la pantalla de texto del navegador clásico (calcada en gráficos) y no aparecía el navegador hasta pulsar una tecla.** El menú nuevo corría en la pila del menú clásico, que es la del INIT del BIOS; con Nextor esa pila queda más baja, y la imagen (unos 120 B medidos en openMSX, más las interrupciones) llegaba a EFF0h-EFFFh, donde guarda sus variables: pisaba EFF3h (la marca de "calcar la pantalla de texto") y la siguiente llamada hacía el calco. La Z1.4.19 usa más pila que la anterior y lo destapó. Ahora `bios/menu2/boot.s.in` guarda SP y pone su propia pila desde EFF0h hacia abajo, dentro del mismo bloque de 512 B (369 B libres; `empaquetar.py` exige al menos 320), y la devuelve al salir. `emu_menu2.py` comprueba que la imagen se llama con esa pila (68 comprobaciones).
+
+## Z1.4.19 — 20/11/2026 · beta (solo la red) · Menú nuevo más rápido
+
+Serie 2026112001, canal beta, publicada el 20/11/2026 en msx.barcelona (guion `archivo/release/build_z1419.py`). Sobre la Z1.4.18. Solo cambia el companion: el PL, el pack y los seis perfiles son los de la Z1.4.18, y los perfiles van resellados.
+
+- **Menú nuevo acelerado** (la técnica de la maqueta D):
+  - Las letras se copian VRAM a VRAM con HMMM desde una caché de glifos en la página 0, por encima de 4000h. El menú clásico no usa esa zona.
+  - La caché se dibuja una vez en cada arranque del menú.
+  - Fondos con HMMV y la lista se desplaza moviendo el bloque.
+  - El calco de las pantallas de texto usa la misma caché.
+- **Velocidad en openMSX** (cuadros, antes → ahora): mover 4,5 → 2,3; desplazar 25 → 8,9; página 24 → 11; Ajustes 64 → 27; Ayuda 85 → 45.
+- **Lo que hay que saber:**
+  - La primera pantalla de cada arranque tarda unos 1,5 s más (en openMSX).
+  - Las letras fuera de 32..127 salen como «?».
+- **Sin probar en placa.**
+## Z1.4.18 — 19/11/2026 · beta (solo la red) · VRAM de 4 MB del V9968 y cinta rápida
+
+Serie 2026111804, canal beta, **publicada el 19/11/2026** en msx.barcelona (guion `archivo/release/build_z1418.py`). Sobre la Z1.4.17. FPGA_PATCH 11.
+
+- **VRAM de 4 MB** (HRA! v0.99.11): 16 bancos de 256 KB.
+  - **Registros:** R#28 elige el banco de la CPU (A21..A18). R#29 el del fondo (bits 0-3) y el de los sprites (bits 4-7). R#30 el de origen (bits 0-3) y el de destino (bits 4-7) de los comandos; el LFMM lee la letra del banco de origen.
+  - **Cuándo se escriben:** solo con R#20/R#21 abiertos (bit 7 del puerto #4 = 0) y R#21 = 0. Al volver a R#21 = 1 (modo V9958) todo vuelve al banco 0.
+  - **Dónde vive:**
+    - El banco 0 sigue en 0x10280000, así que el companion, la cinta y el modo texto no cambian.
+    - Los bancos 1-15 están en 0x0D040000-0x0D3FFFFF ([capítulo 03](03-mapas-memoria.md)) y el companion los pone a cero al arrancar.
+    - Lo hacen `v9968_axi_backend.v` y `v9968_vram_shim.v` con `VRAM_4MB = 1`. El shim ensancha a 20 bits sus colas y las etiquetas de sus tres cachés. Con el parámetro a 0 es el de siempre, y el 60K y la 138K no lo usan.
+  - **Perfil Dual:** lleva el PL de la Z1.4.17, porque con los bancos no cabe (faltaban 50 slices) y sin ellos tampoco se puede rutar. Allí no hay ni 4 MB ni cinta rápida.
+  - **Prelectura:** al cambiar R#28 se invalida el byte de prelectura de la CPU, como con R#14.
+  - **Programa de prueba:** `VRAM4MB.COM`, en `tools/msx` y en el kit de la SD. Prueba la CPU en los 16 bancos, enseña el fondo de cada banco y copia del banco 2 al 1.
+- **Cinta rápida:** las cargas de cinta que pasan por la BIOS dejan de ir a 1200 baudios ([capítulo 10](10-cinta.md), apartado 8).
+  - **PL:** `tape_trap.v` atrapa TAPION, TAPIN y TAPIOF.
+  - **ARM:** `tape.c` sirve los bytes de los bloques estándar. Vuelve a los pulsos en el byte exacto en TAPIOF o cuando un cargador propio lee el CASRD.
+  - **Arreglado de paso:** con un piloto de más de 32768 pulsos, TAPION elegía el bloque equivocado.
+- **Menú nuevo:** la cabecera ya no enseña la velocidad.
+- **Probado:**
+  - Bancos de simulación: `tb_vram4mb` PASS con la caché de sprites y sin ella; `tb_lmcm`, `tb_cmdghost` y los demás, idénticos con el parámetro a 0; banco del trap de la cinta y del `tape.c`.
+  - La cinta rápida, en openMSX.
+  - **Sin probar en placa.**
+
+## Z1.4.17 — 18/11/2026 · beta (solo la red) · V9968 de HRA! v0.99.10 y retoques del menú nuevo
+
+Serie 2026111803, canal beta, **publicada el 18/11/2026** en msx.barcelona (guion `archivo/release/build_z1417.py`). Sobre la Z1.4.16:
+
+- **V9968 al día con HRA! v0.99.10** (v0.99.2 a v0.99.10; la v0.99.11, los bancos de 4 MB de VRAM, no). FPGA_PATCH 10. Lo principal:
+  - **Scroll horizontal (R#26/R#27) como en el V9958:** sin latch, con el valor del registro en vivo. El fondo lee la VRAM siempre en el mismo instante y el R#27 retrasa la salida.
+  - **Arreglos de los comandos** (los siete de VDPCHK, SRCH, LOP, LFMM, LINE y LMCM). Además, el NX/NY que la CPU escribe para el comando siguiente ya no lo pisa el final del anterior: antes, una HMMV con NY = 1 podía pintar 1024 líneas.
+  - **Sprites:** S16, SP3 y SCREEN 8 con EPAL = 0.
+  - **SCREEN 10-12:** el borde va por la paleta y los sprites salen bien sobre el YJK.
+  - El cuelgue de VDPVIEW.
+  - Lo propio del MSXimus se queda: la caché de comandos, la cola de R#44, TR en reposo y el deshacer de geo3d. Detalle en `fpga/v9968/ORIGEN.txt`.
+- **Menú nuevo:**
+  - La cabecera dice la velocidad del MSX: 3.58 MHz sin turbo. Antes ponía siempre 5.37, porque el menú corre en turbo.
+  - La T (pruebas) ya no sale en la barra lateral, pero sigue funcionando.
+- Bancos de simulación en verde (detalle en `ORIGEN.txt`). **Sin probar en placa.**
+
+## Z1.4.16 — 18/11/2026 · beta (solo la red) · Menú nuevo por defecto, con todas sus pantallas, + MIDI 2
+
+Serie 2026111802, canal beta, **publicada el 18/11/2026** en msx.barcelona (guion `archivo/release/build_z1416.py`). Es la Z1.4.14 (abajo; Albert la probó desde la SD: el MIDI suena bien y al mismo volumen) con el **calco**:
+
+- Las pantallas de texto del menú clásico (**Ajustes** y su mezclador, **Ayuda**, la de **lanzar**, **File-Hunter**, el **disquete USB** y los avisos que esperan una tecla) salen ahora en gráficos, con la paleta y la letra del menú nuevo. Siguen siendo las del menú clásico: cuando va a esperar una tecla (`prompt_getkey`, `browse_getkey`, que ahora usan también la espera de los Ajustes, la del mezclador y dos avisos del File-Hunter), `nui_chk` llama al bloque de arranque del menú nuevo (EE04h), que lee la pantalla de texto de la VRAM y la pinta en la página 1 de SCREEN 7. Solo se repintan las filas que cambian. El VDP se queda en SCREEN 7 mientras el menú clásico procesa la tecla, así que no se ve parpadear el modo texto.
+- El menú nuevo ya salía por defecto; la C sigue llevando al clásico y la I lo trae de vuelta.
+- **WiFi (W) y Pruebas (T) siguen en texto:** el WiFi es el programa de la ROM del ESP, y las pruebas tocan el VDP.
+- Arreglo: el menú nuevo pone R#13 a 0. El clásico lo deja en 10h para el parpadeo del texto, y en SCREEN 7 eso alterna las páginas 0 y 1.
+- Qué cambia frente a la Z1.4.13: lo mismo que en la Z1.4.14 (pack en la ventana del menú, companion y `ota_info`). Los seis perfiles llevan el PL de la Z1.4.13, resellado con la serie nueva.
+- Probado: el calco en openMSX (Philips NMS 8220, con la imagen y una pantalla de Ajustes de prueba): primera pintada desde el modo texto, cambios escritos ya en SCREEN 7 y vuelta tras INITXT. El banco Z80 `emu_menu2.py` da 62 de 62. **Sin probar en placa.**
+
+## Z1.4.14 — 18/11/2026 · beta (solo la red) · Menú nuevo con gráficos + MIDI 2
+
+Serie 2026111801, canal beta, **preparada, no publicada** (la sustituye la Z1.4.16; guion `archivo/release/build_z1414.py`; kit de prueba desde la SD en `campanas_tmp\z1414_prueba`). Es la Z1.4.13 con el menú nuevo de la Z1.4.10 beta (`feature/menu2`, fusionada en `zynq` el 18/11):
+
+- **Menú nuevo** (SCREEN 7, `bios/menu2`): tecla I = menú nuevo, tecla C = menú clásico; en TR y TRV sale el clásico. El companion lo sirve por los sectores virtuales FFFD0000h.
+- **Qué cambia en la imagen:** el pack (solo la ventana del menú, 0x6C000-0x73FFF), el companion y `ota_info`. El fsbl, el PL estándar y la YRW801 son los de la Z1.4.13 byte a byte. Los seis perfiles llevan el PL de la Z1.4.13 sin tocar, resellado con la serie nueva.
+- El guion comprueba que la BIOS de este árbol sin el enganche del menú nuevo da exactamente el menú de la Z1.4.13.
+- Sin probar en placa: el menú nuevo junto con el MIDI.
+
+## Z1.4.13 — 18/11/2026 · beta (solo la red) · MIDI 2: MIDI-PAC, General MIDI y OPL4
+
+Serie 2026111702, canal beta, **publicada el 18/11/2026** en msx.barcelona. Albert la probó antes desde la SD: el MT-32, el General MIDI y el OPL4 suenan, y al mismo volumen. Sale de la Z1.4.12 beta (MIDI interno con Munt, perfil Amstrad CPC; sin entrada propia en este changelog) y añade el MIDI 2 ([capítulo 18](18-midi.md), apartados 14 a 17):
+
+- **Página MIDI del panel F12** (tecla **M**): Entrada (Apagado / Interfaz MIDI / MIDI-PAC), Sonido (MT-32 / CM-32L / General MIDI / OPL4) y volumen, guardados en la QSPI.
+- **MIDI-PAC**: el PL captura las escrituras del OPLL (FM, MSX-MUSIC), el ARM las convierte a MIDI (puerto fiel de `opll2midi.py`) y silencia el FM original.
+- **General MIDI** con un SoundFont de `/MIDI/` (TinySoundFont en el núcleo 1) y **OPL4**: el MIDI se traduce a registros de la parte de ondas del OPL4 (tabla de la YRW801 de ALSA) por un camino nuevo ARM → OPL4 con un árbitro en `opl4_pcm`.
+- **PL**: `FPGA_PATCH` 8 → **9** en el estándar, Música, TR y TRV (reconstruidos, tiempos cumplidos). **Dual, ZX y CPC** llevan el PL de la Z1.4.12 sin tocar (su RTL preprocesado no cambia: `INP(&H29)` del Dual dirá 8).
+- **Companion**: `core1.bin` en una sección propia; ajustes nuevos en la QSPI (bytes 27 a 29).
+- Notas del OSD: «MIDI: MT-32, GM u OPL4», «MIDI-PAC: FM a MIDI», «F12 M: pagina MIDI».
+- **Arreglos del 18/11, tras la primera prueba en placa** ([capítulo 18](18-midi.md), apartado 17.8): el núcleo 1 no mapeaba como memoria normal la zona del SoundFont y caía con «core 1 error» al abrir el General MIDI; la página MIDI dice ahora por qué falla el núcleo 1; Munt sale ×1,5 (sonaba ~6 dB por debajo del GM) y el OPL4 calcula el nivel como ALSA (atenuaba ~15 dB de más).
+- **Sin probar en placa**: todo lo anterior. Bancos en el PC en verde (conversor MIDI-PAC igual al Python en 12 de 12 casos, motor GM, OPL4, bucle del núcleo 1, árbitro del PL en simulación). Kit de prueba desde la SD en `campanas_tmp\z1413_prueba`.
+
+## Z1.4.11 — 15/11/2026 · oficial (solo la red) · Perfil ZX Spectrum 48K / 128K
+
+Serie 2026111501, canal oficial. Es **la Z1.4.9 con un perfil más**: el PL estándar (`FPGA_PATCH` = 7), el FSBL, el pack de BIOS (con su menú) y la tabla de ondas son los de la Z1.4.9; cambia el programa del ARM, que es uno para todos los perfiles y lleva la parte del Spectrum. Los perfiles Música, Dual, Turbo R y Turbo R V9990 son los mismos, resellados con la serie nueva: tras actualizar hay que volver a bajarlos (F12 → P → S, **A**). La release de GitHub sigue siendo la Z1.4.9. (La Z1.4.10 es una beta aparte, con otro menú, en otra rama: no entra aquí.)
+
+- **Perfil nuevo: ZX Spectrum** (id `ZX`; F12 → P → S para bajarlo, Intro en la página de perfiles para cargarlo). Quita el MSX del PL y pone un ZX Spectrum **48K / 128K**: Z80, ULA, 128 KB de RAM, puerto 7FFDh, AY, teclado y mando Kempston desde el USB, y la imagen por la HDMI de siempre a 960 × 720 (cada punto 3 × 3 píxeles) o estirada a 16:9.
+  - **Cinta**: ficheros `.TAP` y `.TZX` de la tarjeta de TF2 (hasta 1 MB), con **motor automático** (la cinta solo avanza mientras el Spectrum la lee) y **turbo de carga ×6**.
+  - **Panel F12**: con este perfil abre una página propia, con un navegador de la tarjeta (carpetas, nombres largos) y la cinta. Al elegir un fichero reinicia la máquina y teclea la orden de carga. Teclas: M (48K / 128K), T (turbo), C (cinta automática o continua), A (4:3 / 16:9), P (pausa), R (reset), I (la página de información; Z vuelve), y F11 con el panel cerrado (pausa).
+  - **Límites**: sin contención de la ULA (los efectos que cuentan ciclos contra el barrido salen desplazados), sin instantáneas `.SNA` / `.Z80`, y la HDMI va a 60 Hz (se repite un cuadro de cada seis). El panel solo se abre con un teclado USB; la máquina, el turbo y el tipo de cinta no se guardan (cada vez que se carga el perfil arranca en 48K), y el navegador enseña las 300 primeras entradas de cada carpeta.
+  - **Las ROM** del 48K y del 128K van dentro del perfil. Amstrad ha dado permiso para redistribuir las ROM del ZX Spectrum, de las que conserva el copyright.
+- **Companion**: todo lo del Spectrum va detrás de `zx_activo()` (MBOX+0xCC bit 4, que solo pone a 1 el PL del perfil ZX); con cualquier otro perfil el programa hace lo de siempre. En las páginas de perfiles el nuevo se llama «Spectrum» (el id es `ZX`).
+- **Actualizar con el perfil ZX**: una versión recién instalada que arranca con el Spectrum (como perfil al encender) se confirma a los 20 s de Spectrum en marcha (cuentan sus cuadros, parados con el panel F12 abierto): su PL no tiene tarjeta del MSX ni Z80 de MSX que mirar. La tecla **V** de la página de información no hace nada con este perfil (el ajuste 16:9 / 4:3 es del V9968 del MSX).
+- Ajustes, la cabecera del panel F12 y la OLED dicen «Z1.4.11»; `INP(&H29)` sigue dando 7 (el PL estándar no cambia).
+- **Bancos** (lo que comprueba cada uno, en el [capítulo 16](16-perfil-zx.md), apartado 10): `fpga/zx/tb/run_zx.sh` (la máquina con el `G80a` real, con una ROM de prueba o con las de verdad y una cinta entera), `fpga/zx/tb/run_zx_hdmi.sh` (el camino de la imagen hasta el píxel de la HDMI), `tests/run_host_zx_tape.sh` (TAP y TZX a pulsos, contra un decodificador de referencia) y `tests/zx_host/run_host_zx.sh` (el navegador, la página y la secuencia de carga).
+- **En placa (15/11)**: el Spectrum se probó con una **imagen de prueba** (un `BOOT.bin` cuyo PL ya es el Spectrum, arrancado desde la SD) y funciona. **Sin probar en placa**: el Spectrum cargado **como perfil** (el `.mxp` de la TF1 por PCAP, desde el PL estándar), que es como llega con esta versión, y el MSX de siempre con este programa del ARM. El programa del ARM de la Z1.4.11 es el de la imagen probada en placa el 15/11 más tres retoques posteriores (la confirmación de la actualización con el ZX al encender, la tecla V y el nombre), **no probados en placa**.
+
+Detalle en el [manual](../manual/13-perfil-zx.md) y en el [capítulo 16](16-perfil-zx.md).
+
 ## Z1.4.9 — 13/11/2026 · oficial (GitHub y la red) · El R800 ya no se duerme tras un HALT, y Ajustes, GM2 y V/B en el menú
 
 **Oficial el 13/11** (serie 2026111301): los mismos binarios de la beta del 12/11 salvo el `ota_info` (serie, fecha y `canal=oficial`); en GitHub con los cuatro `BOOT.bin` y **MSXimusZboot** (Windows y macOS), sin `.elf` ni `.bit`. Reúne las betas Z1.4.5 a Z1.4.8 (abajo). La beta fue la serie 2026111109.

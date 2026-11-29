@@ -54,6 +54,7 @@ void pext_pide_etiqueta(u32 part, u32 dir, u32 file)
 
 /* ---- textos ------------------------------------------------------------------------------------------------------------- */
 static char *cat(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
+static int id_igual(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 
 /* ---- la etiqueta ---------------------------------------------------------------------------------------------------------- */
 static int id_car(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-'; }
@@ -99,7 +100,7 @@ static void msx_reset(void)                                  /* el MSX_RUN a 0 y
 static void instala_tf2(u32 part, u32 dir, u32 file)
 {
     u32 size = 0, pos, n, i;
-    char ext[3], id[9], b[120], *q;
+    char ext[3], id[9], idl[9], lib[64], b[192], *q;
     volatile u8 *dst = (volatile u8 *)(uintptr_t)PF_DATOS;
     int r;
     wg_pl_parar();                                            /* la musica del menu guarda su sector en el mismo buzon de la FAT: se para antes de leer otro fichero */
@@ -115,13 +116,28 @@ static void instala_tf2(u32 part, u32 dir, u32 file)
     for (i = 0; i < 8U; i++) id[i] = (char)dst[16 + i];       /* el id de la cabecera (mxpf_instala lo valida) */
     id[8] = 0;
     r = mxpf_instala((const u8 *)(uintptr_t)PF_DATOS, size);
+    lib[0] = 0;                                               /* 24/11/2026: con la tarjeta llena, el perfil (de otro id) que se libero para hacer sitio */
+    if (mxpf_liberado()[0]) {
+        for (i = 0; i < 9U; i++) idl[i] = mxpf_liberado()[i];
+        if (!id_igual(idl, id)) {
+            log_str("pext: para hacer sitio se ha liberado "); log_str(idl); log_str("\n");
+            /* con error, el texto corto: el panel tiene 3 filas de 26 columnas y el error ya ocupa una o dos */
+            perfiles_liberado_txt(lib, sizeof lib, idl, 1, r != MXPF_OK ? PL_CORTO : 0);
+        } else if (r != MXPF_OK) {                            /* revision del Hito 0: el viejo del mismo id ya salio y el nuevo no entro */
+            log_str("pext: "); log_str(idl); log_str(" se ha quitado de la tarjeta y no se ha instalado\n");
+            perfiles_liberado_txt(lib, sizeof lib, idl, 1, PL_QUITADO | PL_CORTO);
+        }
+    }
     if (r != MXPF_OK) {
         log_str("pext: no instalado: "); log_str(mxpf_err_es(r)); log_str("\n");
-        panel(perfiles_error(r), 0, 0);
+        q = cat(b, perfiles_error(r));
+        if (lib[0]) { q = cat(q, " "); cat(q, lib); }
+        panel(b, 0, 0);
         return;
     }
     q = cat(b, perfil_nombre(id));
-    cat(q, T(" instalado desde la TF2.", " installed from TF2."));
+    q = cat(q, T(" instalado desde la TF2.", " installed from TF2."));
+    if (lib[0]) { q = cat(q, " "); cat(q, lib); }
     log_str("pext: "); log_str(id); log_str(" instalado\n");
     panel(b, 1, id);
 }

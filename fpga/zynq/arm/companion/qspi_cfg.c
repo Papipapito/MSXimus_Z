@@ -18,6 +18,11 @@
  * esos 8 con 0x6B; un bloque viejo (0xFF ahi) no pasa la suma = ninguno. Lo lee main.c al arrancar (cfg_perfil_arranque) para
  * cargar ese perfil de la TF1 antes de soltar el MSX y lo fija la pagina Perfiles (cfg_perfil_fija). Las tres rutinas que
  * graban el sector (cfg_poll, cfg_video43_cambia, cfg_perfil_fija) escriben los 32 primeros bytes: el sector se borra entero.
+ * 16/11/2026 (MIDI interno): byte [25] = volumen del MIDI (0..8, 8 = x1) y [26] = [25] xor 0x4D. Un bloque viejo (0xFF ahi) no pasa la suma y se
+ * queda el volumen de fabrica (8). Lo ajusta la pagina F12 (cfg_midi_vol_fija: queda en RAM y se graba 2 s despues del ultimo cambio, desde cfg_poll,
+ * para no borrar el sector a cada pulsacion) y lo lee midi.c al lanzar el sintetizador. Todas las rutinas que graban el sector lo llevan (perfil_a_bytes).
+ * 17/11/2026 (MIDI 2): bytes [27] = entrada del MIDI (0 apagado, 1 interfaz MIDI, 2 MIDI-PAC), [28] = sonido (0 MT-32, 1 CM-32L, 2 General MIDI, 3 OPL4, 255 = el primero
+ * disponible) y [29] = [27] xor [28] xor 0x6D. Sin suma valida (0xFF ahi): entrada = interfaz MIDI y sonido = el primero disponible. Mismas reglas de grabado que el volumen.
  * 30/09/2026: tambien es el dueno de la QSPI para la actualizacion por red (ota.c): qspi_open/qspi_read/
  * qspi_busy/qspi_erase64k_start/qspi_erase4k_start/qspi_prog_start al final. Las ordenes "_start" no esperan
  * (el borrado de 64 KB tarda hasta 2 s): ota.c mira qspi_busy() en cada vuelta del bucle. Por eso q_erase4k y
@@ -36,6 +41,7 @@
 
 extern void log_str(const char *s);
 extern void log_hex(u32 v);
+extern u64  gt_now(void);                                           /* support.c: timer global (CPU/2) */
 
 static XQspiPs q;
 static int q_ok = 0;
@@ -117,12 +123,33 @@ static int id_valido(const char *id)
         if (!((id[i] >= 'A' && id[i] <= 'Z') || (id[i] >= '0' && id[i] <= '9') || id[i] == '_' || id[i] == '-')) return 0;
     return id[i] == 0;
 }
-static void perfil_a_bytes(u8 *b)                    /* [16..31] del bloque que se graba */
+#define MIDI_VOL_DEF     8U                          /* x1 (midi_if.h: C1_VOL_DEF) */
+#define MIDI_VOL_MAX     8U
+#define MIDI_VOL_SEG     2U                          /* segundos tras el ultimo cambio para grabarlo */
+static u8  midi_vol = MIDI_VOL_DEF;
+static u8  midi_ent = 1U;                            /* C1_IN_MIDI (midi_if.h) */
+static u8  midi_snd = 255U;                          /* C1_SND_AUTO */
+static u8  midi_vol_pend;                            /* cambiado y aun sin grabar */
+static u64 midi_vol_t;
+/* 22/11/2026: velocidad del raton USB (la rueda; usb_host.c, raton.c): [30] nivel 0..RAT_VEL_N-1, [31] = [30] xor 0x52.
+ * Un bloque viejo (0xFF, 0xFF) no cuadra: x1. Se graba como el volumen del MIDI, 2 s despues del ultimo cambio. */
+#define RAT_VEL_N_CFG    12U                         /* raton.h: RAT_VEL_N */
+#define RAT_VEL_DEF_CFG  5U                          /* raton.h: RAT_VEL_DEF (x1) */
+static u8  rat_vel = RAT_VEL_DEF_CFG;
+int cfg_raton_vel(void) { return rat_vel; }
+int cfg_midi_vol(void) { return midi_vol; }
+int cfg_midi_entrada(void) { return midi_ent; }
+int cfg_midi_sonido(void) { return midi_snd; }
+static void perfil_a_bytes(u8 *b)                    /* [16..31] del bloque que se graba: el perfil al arrancar y el volumen del MIDI */
 {
     u32 i;
     for (i = 16; i < CFG_LEN; i++) b[i] = 0xFF;
     for (i = 0; i < 8U; i++) b[16 + i] = (u8)perfil_boot[i];   /* perfil_boot tiene 9 bytes y 0 al final: sobran ceros */
     b[24] = perfil_sum(b);
+    b[25] = midi_vol; b[26] = (u8)(midi_vol ^ 0x4D);
+    b[27] = midi_ent; b[28] = midi_snd; b[29] = (u8)(midi_ent ^ midi_snd ^ 0x6D);
+    b[30] = rat_vel; b[31] = (u8)(rat_vel ^ 0x52);
+    midi_vol_pend = 0;                              /* todo el que graba el sector lo lleva */
 }
 /* rama beta (30/10/2026): [14] = opciones de video (bit 0: el V9968 a pantalla completa en 4:3 con Scale3x), [15] = [14]
  * xor 0x3C. Un bloque viejo lleva 0xFF, 0xFF ahi: no cuadra y queda 16:9. Va al PL en MBOX+0x2C bit 4 (top_zynq.v). */
@@ -142,6 +169,11 @@ int cfg_load(u32 *cfgbits)
     vid_flags = (b[0] == 'M' && b[1] == 'S' && b[2] == 'X' && b[3] == 'C' && b[15] == (u8)(b[14] ^ 0x3C)) ? b[14] : 0U;
     vid_aplica();
     for (i = 0; i < 9U; i++) perfil_boot[i] = 0;
+    midi_vol = (b[0] == 'M' && b[1] == 'S' && b[2] == 'X' && b[3] == 'C' && b[26] == (u8)(b[25] ^ 0x4D) && b[25] <= MIDI_VOL_MAX) ? b[25] : MIDI_VOL_DEF;
+    midi_vol_pend = 0;
+    rat_vel = (b[0] == 'M' && b[1] == 'S' && b[2] == 'X' && b[3] == 'C' && b[31] == (u8)(b[30] ^ 0x52) && b[30] < RAT_VEL_N_CFG) ? b[30] : RAT_VEL_DEF_CFG;
+    midi_ent = 1U; midi_snd = 255U;
+    if (b[0] == 'M' && b[1] == 'S' && b[2] == 'X' && b[3] == 'C' && b[29] == (u8)(b[27] ^ b[28] ^ 0x6D) && b[27] <= 2U && (b[28] <= 3U || b[28] == 255U)) { midi_ent = b[27]; midi_snd = b[28]; }
     if (b[0] == 'M' && b[1] == 'S' && b[2] == 'X' && b[3] == 'C' && b[24] == perfil_sum(b)) {
         for (i = 0; i < 8U; i++) perfil_boot[i] = (char)b[16 + i];
         if (!id_valido(perfil_boot)) for (i = 0; i < 9U; i++) perfil_boot[i] = 0;
@@ -167,12 +199,15 @@ int cfg_load(u32 *cfgbits)
     return 1;
 }
 
+int qspi_busy(void);
+static void cfg_midi_vol_graba(void);
 void cfg_poll(void)
 {
     u32 t = MBOX_CFG_TEL;
     u32 m;
     u8 b[CFG_LEN];
     u32 i;
+    if (midi_vol_pend && q_ok && gt_now() - midi_vol_t > (u64)MIDI_VOL_SEG * COUNTS_PER_SECOND && !qspi_busy()) cfg_midi_vol_graba();
     if (last_tog == 0xFFFFFFFFU) { last_tog = t & 0x80000000U; return; }   /* primera vez: solo sincronizar */
     if ((t & 0x80000000U) == last_tog) return;
     /* V3.7: el PL escribe +0x70 y despues +0xC0 en la misma ronda (~1 ms): esperar a que el toggle del
@@ -205,13 +240,10 @@ void cfg_resync(void) { last_tog = 0xFFFFFFFFU; }
 
 /* rama beta: F12 -> V. Cambia el modo, lo aplica y lo guarda en el bloque (si no hay bloque valido, uno con config1 = 0
  * que cfg_load ignora para la config pero del que si lee [14]) */
-void cfg_video43_cambia(void)
+static void vid_graba(void)
 {
     u8 b[CFG_LEN];
     u32 i;
-    vid_flags ^= 1U;
-    vid_aplica();
-    log_str(vid_flags & 1U ? "cfg: V9968 en 4:3 con Scale3x\n" : "cfg: V9968 en 16:9\n");
     if (!q_ok) return;
     q_read(CFG_FLASH_ADDR, b, CFG_LEN);
     if (b[0] != 'M' || b[1] != 'S' || b[2] != 'X' || b[3] != 'C') {
@@ -222,6 +254,22 @@ void cfg_video43_cambia(void)
     perfil_a_bytes(b);
     q_erase4k(CFG_FLASH_ADDR);
     q_prog(CFG_FLASH_ADDR, b, CFG_LEN);
+}
+void cfg_video43_cambia(void)
+{
+    vid_flags ^= 1U;
+    vid_aplica();
+    log_str(vid_flags & 1U ? "cfg: V9968 en 4:3 con Scale3x\n" : "cfg: V9968 en 16:9\n");
+    vid_graba();
+}
+/* 22/11/2026 (Z1.4.24): [14] bit 1 = cintas a 50 Hz. tape.c teclea VDP(10)=VDP(10) OR 2 (R#9 bit 1, PAL) delante de la orden de carga, y
+ * los juegos europeos de cinta van a su velocidad. Panel F12, pagina de informacion, tecla H. */
+int cfg_50hz(void) { return (vid_flags >> 1) & 1U; }
+void cfg_50hz_cambia(void)
+{
+    vid_flags ^= 2U;
+    log_str(vid_flags & 2U ? "cfg: cintas a 50 Hz\n" : "cfg: cintas a 60 Hz\n");
+    vid_graba();
 }
 
 /* perfil al arrancar (31/10/2026): main.c lo pide antes de soltar el MSX; perfiles.c (tecla A) lo cambia */
@@ -255,6 +303,47 @@ int cfg_perfil_fija(const char *id)                  /* 0 o "" = ninguno. 1 = gr
     for (i = 0; i < CFG_LEN; i++) if (c[i] != b[i]) { log_str("cfg: perfil al arrancar: la QSPI no ha guardado el ajuste\n"); return 0; }
     log_str("cfg: perfil al arrancar "); log_str(perfil_boot[0] ? perfil_boot : "ninguno"); log_str("\n");
     return 1;
+}
+
+/* volumen del MIDI (16/11/2026): cambia en RAM al momento (midi.c lo manda al nucleo 1) y se graba cuando lleva MIDI_VOL_SEG s sin cambiar */
+void cfg_midi_vol_fija(int v)
+{
+    if (v < 0) v = 0;
+    if (v > (int)MIDI_VOL_MAX) v = (int)MIDI_VOL_MAX;
+    if ((u8)v == midi_vol) return;
+    midi_vol = (u8)v;
+    midi_vol_pend = 1; midi_vol_t = gt_now();
+}
+void cfg_midi_ajustes_fija(int entrada, int sonido)   /* panel F12: entrada (0..2) y sonido (0..3, 255); se graban como el volumen, 2 s despues del ultimo cambio */
+{
+    if (entrada < 0 || entrada > 2) entrada = 1;
+    if ((sonido < 0 || sonido > 3) && sonido != 255) sonido = 255;
+    if ((u8)entrada == midi_ent && (u8)sonido == midi_snd) return;
+    midi_ent = (u8)entrada; midi_snd = (u8)sonido;
+    midi_vol_pend = 1; midi_vol_t = gt_now();
+}
+void cfg_raton_vel_fija(int v)                       /* usb_host.c: cambia al momento y se graba 2 s despues del ultimo cambio */
+{
+    if (v < 0) v = 0;
+    if (v >= (int)RAT_VEL_N_CFG) v = (int)RAT_VEL_N_CFG - 1;
+    if ((u8)v == rat_vel) return;
+    rat_vel = (u8)v;
+    midi_vol_pend = 1; midi_vol_t = gt_now();
+}
+static void cfg_midi_vol_graba(void)
+{
+    u8 b[CFG_LEN];
+    u32 i;
+    q_read(CFG_FLASH_ADDR, b, CFG_LEN);
+    if (b[0] != 'M' || b[1] != 'S' || b[2] != 'X' || b[3] != 'C') {      /* sin bloque: uno con config1 = 0 (cfg_load lo ignora para la config) */
+        for (i = 0; i < CFG_LEN; i++) b[i] = 0xFF;
+        b[0] = 'M'; b[1] = 'S'; b[2] = 'X'; b[3] = 'C'; b[4] = 0;
+        b[14] = vid_flags; b[15] = (u8)(vid_flags ^ 0x3C);
+    }
+    perfil_a_bytes(b);
+    q_erase4k(CFG_FLASH_ADDR);
+    q_prog(CFG_FLASH_ADDR, b, CFG_LEN);
+    log_str("cfg: MIDI vol "); log_hex(midi_vol); log_str(" entrada "); log_hex(midi_ent); log_str(" sonido "); log_hex(midi_snd); log_str(" raton "); log_hex(rat_vel); log_str(" guardado\n");
 }
 
 /* ---- 30/09/2026: acceso general para la actualizacion por red (ota.c) ------------------------------------- */

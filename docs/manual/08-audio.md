@@ -209,4 +209,5 @@ El MP3 lo descodifica el companion (minimp3, con la FPU del ARM) a menos del 2 %
 
 - Salida analógica: la placa no trae ninguna; todo va por el HDMI, así que hace falta un televisor o un extractor de audio HDMI.
 - Volumen en el panel F12: el panel del companion enseña estado, temperatura y tensiones, no toca el sonido. El volumen se gobierna con el mezclador o con el televisor.
+- **MIDI**: el MIDI interno (MT-32, CM-32L, General MIDI con un SoundFont, OPL4, y la conversión del MSX-MUSIC a MIDI) tiene su propia página en el panel F12 con la tecla **M**: [capítulo 15](15-midi.md).
 - Chips fuera de la lista: no hay Darky. El YM2151 del SFG-01 y el SN76489 no están en el sistema normal: los lleva el perfil **Música** (F12 → P).

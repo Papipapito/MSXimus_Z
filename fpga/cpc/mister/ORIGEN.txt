@@ -1,0 +1,67 @@
+Origen del nucleo del perfil CPC (fpga/cpc/mister)
+===================================================
+
+Repositorio : https://github.com/MiSTer-devel/Amstrad_MiSTer
+Commit      : 6c2c39b6607fc870f5b60ca893c40fb9c873c81f ("Release 20260603", 03/06/2026)
+Que es      : Amstrad CPC 6128 para MiSTer. Empezo como port de CoreAmstrad (Renaud Helias, FPGAmstrad) y, segun su README,
+              "cada modulo se ha reescrito o sustituido". Sorgelig (2018) y Gyorgy Szombathelyi (gyurco, 2020) son los
+              autores de lo que se usa aqui.
+Fecha de copia : 15/11/2026
+
+Ficheros usados (de rtl/ del repositorio) y su licencia, segun la cabecera de cada uno:
+
+  Amstrad_motherboard.v   Sorgelig 2018, "convertido a Verilog, optimizado y simplificado"; cabecera: "This code is covered by
+                          CoreAmstrad synthesis r004" (CoreAmstrad, Renaud Helias; sin texto de licencia en el fichero).
+                          *** MODIFICADO, ver mas abajo. ***
+  Amstrad_MMU.v           Sorgelig 2018; misma cabecera de CoreAmstrad. Sin cambios.
+  UM6845R.v               Sorgelig 2018. GPL version 2 o posterior (cabecera). Sin cambios.
+  i8255.v                 Sorgelig 2018. GPL version 2 o posterior (cabecera). Sin cambios.
+  YM2149.sv               MikeJ (2005) y Sorgelig (2016-2018). Licencia tipo BSD (cabecera: redistribucion con el aviso,
+                          sin garantia, sin usar el nombre de los autores). Sin cambios.
+  GA40010/ga40010.sv      Gyorgy Szombathelyi 2020, sobre 40010-simplified_V03.pdf de Gerald. GPL v2 o posterior. Sin cambios.
+  GA40010/video.sv        Idem. Sin cambios.
+  GA40010/casgen_sync.v   Idem. Sin cambios.
+  GA40010/syncgen_sync.v  Idem. Sin cambios.
+  GA40010/rslatch.v       Sin cabecera propia (mismo autor y mismo modulo que los de arriba: GPL v2 o posterior).
+                          *** MODIFICADO, ver mas abajo. ***
+  u765/u765.sv            NEC uPD765 con unidades EDSK. Gyorgy Szombathelyi 2017-2020. GPL version 2 o posterior (cabecera). *** MODIFICADO, ver mas abajo. ***
+  T80/T80pa.vhd           Daniel Wallner 2001-2002 (opencores) y Sorgelig (nivel "pseudo asincrono", con DIRSet / DIR para
+                          cargar los registros). Licencia tipo BSD (cabecera). Sin cambios.
+  T80/T80.vhd             Idem (T80 version 351, Sorgelig 2018, sobre MikeJ y TobiFlex). Sin cambios.
+  T80/T80_ALU.vhd, T80_MCode.vhd, T80_Reg.vhd, T80_Pack.vhd    Idem. Sin cambios.
+
+Ficheros del repositorio que NO se usan: Amstrad.sv, sys/, hid.sv, sdram.v, pll*, tzxplayer.vhd, crt_filter.v, color_mix.sv
+(solo su tabla de colores, copiada a fpga/cpc/cpc_video.v), los ratones, playcity/, dandanator/,
+progressbar.v, joydb.sv, GA40010/casgen.v, syncgen.v y los bancos de prueba. Las ROM (releases/boot.rom) no van al repositorio.
+
+El resto de esta carpeta es copia byte a byte, salvo lo siguiente (todo lo cambiado lleva "[perfil CPC]" en un comentario):
+
+1. Amstrad_motherboard.v
+   - Fuera hid.sv (teclado PS/2, ratones, joysticks, teclas Fn): la matriz de teclado la pone cpc_machine.v. Los puertos
+     joy1, joy2, right_shift_mod, keypad_mod, ps2_key, ps2_mouse, key_nmi, key_reset y Fn desaparecen y se anaden
+     `output [3:0] kbd_y` (PPI C[3:0]) e `input [7:0] kbd_x` (la fila leida, que entra por el puerto A del AY).
+   - Fuera crt_filter.v: el sincronismo es el crudo del Gate Array (sync_filter fijo a 0, que era lo que ya valia si se ponia a
+     0; el puerto sync_filter desaparece). El upstream lo usa siempre a 1 para su escalador; aqui la captura de video
+     (cpc_video.v) se ancla al HSYNC/VSYNC del Gate Array.
+   - `.do(D)` -> `.\do (D)`: `do` es palabra reservada de SystemVerilog y Vivado lee los .v como SystemVerilog.
+   - `.busrq_n(1)` -> `.busrq_n(1'b1)`: una constante de 32 bits contra un std_logic del T80pa; xelab la rechaza.
+   - Las declaraciones de cables (A, D, RD_n, WR_n, MREQ_n, IORQ_n, RFSH_n, INT_n, M1_n, crtc_*, MA, RA, cclk_en_*, e244_n, cpu_n,
+     ras_n, cas_n, ready, romen_n, ppi_dout, portC, portAout, portAin, ch_a, ch_b, ch_c, kbd_out) pasan al principio del modulo:
+     se usaban antes de declararse (Quartus lo admite; xvlog los toma por redeclaraciones de un cable implicito de 1 bit).
+     Sin cambio de logica.
+2. GA40010/rslatch.v
+   - Los parametros PRIO_SET y WIDTH pasan a la lista `#(...)` del modulo (se usaban en la declaracion de q antes de declararse).
+     El orden se conserva (rslatch #(0) = PRIO_SET 0), asi que las instancias del Gate Array no cambian.
+
+3. u765/u765.sv
+   - En la funcion SECTOR_SIZE la variable logical_size se declara y se asigna por separado: con el valor en la declaracion (static), xsim lo calculaba una sola vez.
+     Es el unico cambio; la logica es la del original. (El resto del disco, fpga/cpc/cpc_fdd_axi.v y lo que lo rodea en cpc_machine.v, es nuestro.)
+
+Para la simulacion (fpga/cpc/tb/run_cpc.sh) se generan copias de estos ficheros con los biestables a 0 (tb/sim_init.py): xsim
+arranca a X los `reg` sin reset (el core de Quartus deja muchos asi) y una FPGA los arranca a 0. Esas copias no se guardan.
+Los avisos "identifier used before its declaration" de UM6845R.v y YM2149.sv (que Vivado admite en sintesis) se dejan: xvlog va con --relax.
+Vivado 2019.2 lee todos estos ficheros como SystemVerilog (build.tcl les pone ese tipo, como al resto).
+
+Mapa de la ROM (boot.rom, 163840 bytes = 10 bloques de 16 KB; README del upstream y Amstrad.sv, lineas 340-354):
+OS 6128, BASIC 1.1, AMSDOS, MF2, OS 664, BASIC 664, AMSDOS, MF2, OS 464, BASIC 464.
+fpga/cpc/tools/rom2hex.py lo parte. Este perfil usa los tres primeros.

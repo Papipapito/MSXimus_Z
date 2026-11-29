@@ -151,6 +151,10 @@ void oled_init(void)
 }
 
 extern int osd_turbo(void);                                /* osd.c: estado del iosys (orden 14) */
+extern int zx_activo(void);                                /* zx.c: perfil ZX Spectrum */
+extern int zx_128(void);                                   /* zx.c: la maquina elegida (128K) */
+extern int perfil_no_msx(void);                            /* zx.c: ZX o CPC (+0xCC bits 4 y 5) */
+extern int cpc_activo(void);                               /* cpc.c: perfil Amstrad CPC */
 extern const char *ota_version(void);                      /* ota.c */
 extern void net_ip(u8 ip[4]);
 extern int perfiles_aviso_tf1(void);                       /* perfiles.c */                              /* net.c */
@@ -192,6 +196,8 @@ void oled_tick(void)
 
     if (perfiles_aviso_tf1() && ((up / 2u) & 1u))                 /* TF1 solo perfiles: tarjeta nueva; alterna con la fila del VDP cada 2 s */
         oled_text(5, 0, perfiles_aviso_tf1() == 2 ? (osd_ingles ? "TF1: beta card" : "TF1: tarjeta beta") : (osd_ingles ? "TF1: new card" : "TF1: tarjeta nueva"));
+    else if (perfil_no_msx())                                        /* perfil ZX Spectrum o CPC: +0x60 es otra telemetria (PC, 7FFDh, FEh), no la del V9990, y no hay OPL4 */
+        oled_text(5, 0, zx_activo() ? "ZX SPECTRUM" : cpc_activo() ? "AMSTRAD CPC" : osd_ingles ? "OTHER MACHINE" : "OTRA MAQUINA");
     else if (yrw801_estado() == YRW801_MAL)                          /* 13/10: la suma de la ROM de ondas no cuadra: avisa en lugar del VDP */
         oled_text(5, 0, osd_ingles ? "YRW801 INVALID" : "YRW801 NO VALIDA");
     else
@@ -201,7 +207,7 @@ void oled_tick(void)
     p = put_2(p, (up / 60u) % 60u); *p++ = ':'; p = put_2(p, up % 60u); *p = 0;
     oled_text(6, 0, l);
 
-    oled_text(7, 0, osd_turbo() ? "CPU 5.37MHz" : "CPU 3.58MHz");   /* turbo (F11): estado del iosys */
+    oled_text(7, 0, zx_activo() ? (zx_128() ? "ZX 128K" : "ZX 48K") : perfil_no_msx() ? "" : osd_turbo() ? "CPU 5.37MHz" : "CPU 3.58MHz");   /* turbo (F11): estado del iosys; sin MSX no hay Z80 */
 
     oled_flush();
 }

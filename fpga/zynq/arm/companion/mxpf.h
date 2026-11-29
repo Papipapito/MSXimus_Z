@@ -51,7 +51,11 @@ extern u32 mxpf_t[MXT_N];
 const mxpf_info_t *mxpf_monta(void);                  /* relee MBR, superbloque y directorios */
 const mxpf_info_t *mxpf_estado(void);                 /* el de la ultima vez */
 int  mxpf_prepara(void);                              /* LEGADO (bancos y JTAG): crea una particion MXPF COMPARTIDA en el hueco libre, sin borrar nada (o rehace sus directorios). La app usa mxpf_prepara_dedicada */
-int  mxpf_instala(const u8 *mxp, u32 len);            /* .mxp en la zona sin cache (PF_ZONA + 0x1000) */
+int  mxpf_instala(const u8 *mxp, u32 len);            /* .mxp en la zona sin cache (PF_ZONA + 0x1000). Con la tarjeta llena libera uno: el del mismo id (aunque sea de la
+                                                         serie actual, 24/11/2026) o el mas viejo de otra serie; nunca el que corre */
+int  mxpf_hay_sitio(const char *id);                  /* tras mxpf_monta: 1 = hay un hueco libre o un perfil que se pueda liberar (id = el que se va a instalar si ya
+                                                         esta en la tarjeta: se reemplaza a si mismo; id = 0: uno nuevo) */
+const char *mxpf_liberado(void);                      /* el id que libero la ultima mxpf_instala con la tarjeta llena ("" = ninguno; puede ser el mismo que se instalo) */
 int  mxpf_carga(const char *id);                      /* carga el perfil por PCAP; 0 = cargado y el MSX suelto */
 int  mxpf_borra(const char *id);                      /* quien llama pide la confirmacion */
 int  mxpf_vacia(u32 mb);                              /* SOLO PRUEBA: deja el MBR sin particiones. mb = tamano de la tarjeta */

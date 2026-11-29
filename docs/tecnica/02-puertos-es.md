@@ -6,6 +6,7 @@ Todos los puertos a los que responde el core, sacados del decodificador de E/S d
 
 | Puertos | Dispositivo | Estándar MSX |
 |---|---|---|
+| 00-01, 04-05 | MIDI: MC6850 del Music Module NMS-1205 (00h control / 01h dato escritura; 04h estado / 05h dato lectura). **Solo si el ARM lo enciende** (capítulo 18) | NMS-1205 |
 | 06-07 | UART del ESP32 (WiFi UNAPI) | no |
 | 10-12 | Segundo PSG | no |
 | 29 | Tercer dígito de la versión del core (lectura) | no |
@@ -31,6 +32,7 @@ Todos los puertos a los que responde el core, sacados del decodificador de E/S d
 | C4-C7 | OPL4, parte FM (MoonSound) | sí |
 | D8-DB | Fuente kanji JIS1 y JIS2 | sí |
 | E6-E7 | Temporizador del sistema del S1990 | sí |
+| E8-EF | MIDI: MSX-MIDI interna (8251 en E8h/E9h, EAh libera la interrupción, 8253 en ECh-EFh). **Solo si el ARM lo enciende** (capítulo 18) | sí (turbo R) |
 | F2 | Registro libre de 8 bits | no |
 | FC-FF | Registros del mapper de RAM | sí |
 

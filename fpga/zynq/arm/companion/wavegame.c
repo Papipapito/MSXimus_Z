@@ -42,6 +42,7 @@
 #include "mp3.h"
 #include "perfiles_ext.h"
 #include "dual.h"
+#include "zx.h"
 
 #define MBOX        0x1FF00000U
 #define REG(a)      (*(volatile u32 *)(a))
@@ -57,6 +58,7 @@
 #define MAX_SONGS   64
 
 extern int  sd_read(u32 sec, u32 cnt, u8 *buf);  /* main.c: XSdPs_ReadPolled sobre la tarjeta de TF2 */
+extern int  sd_write(u32 sec, u32 cnt, const u8 *buf) __attribute__((weak));   /* main.c (perfil CPC, fatx_escribe): los bancos del PC que no escriben no lo definen */
 
 /* ------------------------------------------------------------------ FAT 16/32 de solo lectura */
 static struct {
@@ -803,6 +805,7 @@ int fat_nombre(u32 part, u32 dir_clus, u32 file, char *out, u32 cap)
 }
 
 extern void tape_start(u32 part, u32 dir, u32 file);
+extern void tape_rapida(int on);
 extern void tape_stop(void);
 int tape_fat_locate(u32 part, u32 dir_clus, u32 file, u32 *size, char *ext3)
 {
@@ -838,8 +841,136 @@ int tape_file_read(u32 first, u32 size, u32 pos, u8 *dst, u32 n)
     return wf_read(&f, dst, n) == n;
 }
 
+/* ---- perfil ZX (zx.c): el navegador de la tarjeta, sin el Z80 --------------------------------------------------------------------------- */
+/* En el MSX el menu del Z80 elige el fichero y manda sus clusters; con el Spectrum no hay Z80 que navegue, asi que aqui se encuentra la
+ * particion (MBR, o "superfloppy" sin tabla) y se listan las carpetas con las mismas primitivas FAT (fat_mount, clus_lba, fat_next). */
+static int bpb_valido(const u8 *b)
+{
+    u8 spc = b[13];
+    return rd16(b + 11) == 512U && spc && !(spc & (spc - 1U)) && rd16(b + 14) && b[16] && b[16] <= 2U && (rd16(b + 22) || rd32(b + 36));
+}
+
+int fatx_monta(void)
+{
+    u32 cand[4], n = 0, i;
+    int fat12 = 0;
+    fs.ok = 0;
+    if (!sd_read(0, 1, nbuf)) return 0;
+    if (bpb_valido(nbuf)) cand[n++] = 0U;                              /* sin tabla de particiones: el sector 0 es el de arranque */
+    else if (nbuf[510] == 0x55U && nbuf[511] == 0xAAU) {
+        for (i = 0; i < 4U; i++) {
+            const u8 *e = nbuf + 446U + 16U * i;
+            u8 t = e[4];
+            if (rd32(e + 8) && (t == 0x01U || t == 0x04U || t == 0x06U || t == 0x0BU || t == 0x0CU || t == 0x0EU)) cand[n++] = rd32(e + 8);
+        }
+    }
+    for (i = 0; i < n; i++) {
+        u32 tot, antes;
+        if (!sd_read(cand[i], 1, nbuf) || !bpb_valido(nbuf)) continue;
+        tot = rd16(nbuf + 19) ? rd16(nbuf + 19) : rd32(nbuf + 32);
+        if (!fat_mount(cand[i])) continue;
+        antes = fs.data_lba - fs.part_lba;
+        if (!fs.fat32 && tot > antes && (tot - antes) / fs.spc < 4085U) { fs.ok = 0; fat12 = 1; continue; }   /* menos de 4085 clusters = FAT12: fat_next no lo lee */
+        return 1;
+    }
+    return fat12 ? -2 : -1;
+}
+
+/* Carpetas y ficheros .TAP/.TZX de la carpeta `dir_clus` (0 = raiz), en el orden de la carpeta (zx.c los ordena). Nombre largo (LFN, ASCII; lo
+ * que no lo es sale '?') si su suma de comprobacion cuadra con la entrada corta; si no, el 8.3. Sin ".", "..", ocultos, de sistema ni etiqueta de
+ * volumen. Guarda hasta `max`; *total cuenta todas las que hay (si es mayor que lo devuelto, la carpeta no cabe). */
+int fatx_lista_x(u32 dir_clus, fatx_ent *out, int max, int *total, int modo)     /* modo 0: .TAP/.TZX (ZX); 1: .DSK/.CDT (CPC); 2: cualquier fichero (midi.c: las ROM de /MT32/); 3: .TSX/.CAS (cinta_caras.c) */
+{
+    static const u8 off[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
+    char lfn[13 * 21 + 1];
+    u32 lba, nsec, sec = 0, clus, e, i, k;
+    int lfn_ok = 0, n = 0, fin = 0;
+    u8 lfn_ck = 0;
+    *total = 0;
+    if (!fs.ok) return 0;
+    if (fs.fat32 && dir_clus == 0U) dir_clus = fs.root_clus;
+    clus = dir_clus;
+    while (!fin && sec < 8192U) {                                       /* 8192 sectores = 131072 entradas: una cadena rota no cuelga */
+        if (!fs.fat32 && dir_clus == 0U) { lba = fs.root_lba + sec; nsec = ((u32)fs.root_ents * 32U + 511U) / 512U; if (sec >= nsec) break; }
+        else { if (clus == 0U) break; lba = clus_lba(clus) + (sec % fs.spc); }
+        if (!sd_read(lba, 1, secbuf)) break;
+        for (e = 0; e < 16U; e++) {
+            const u8 *d = secbuf + e * 32U;
+            u8 attr = d[11], s = 0;
+            int es_dir;
+            if (d[0] == 0x00U) { fin = 1; break; }
+            if (d[0] == 0xE5U) { lfn_ok = 0; continue; }
+            if (attr == 0x0FU) {                                         /* entrada LFN: la ultima del nombre va primero */
+                u32 ord = d[0] & 0x1FU;
+                if (d[0] & 0x40U) { for (i = 0; i < sizeof lfn; i++) lfn[i] = 0; lfn_ok = (ord >= 1U && ord <= 20U); lfn_ck = d[13]; }
+                else if (!lfn_ok || d[13] != lfn_ck || ord < 1U || ord > 20U) lfn_ok = 0;
+                if (lfn_ok)
+                    for (k = 0; k < 13U; k++) {
+                        u32 lo = d[off[k]], hi = d[off[k] + 1U];
+                        lfn[(ord - 1U) * 13U + k] = (hi == 0U && lo >= 0x20U && lo < 0x7FU) ? (char)lo : (hi == 0U && lo == 0U) ? 0 : (hi == 0xFFU && lo == 0xFFU) ? 0 : '?';
+                    }
+                continue;
+            }
+            es_dir = (attr & 0x10U) != 0;
+            if ((attr & 0x0EU) == 0x08U || (attr & 0x06U) || d[0] == '.') { lfn_ok = 0; continue; }   /* etiqueta de volumen, oculto, de sistema, "." y ".." */
+            if (!es_dir && modo != 2 && !(modo == 3 ? ((d[8] == 'T' && d[9] == 'S' && d[10] == 'X') || (d[8] == 'C' && d[9] == 'A' && d[10] == 'S'))
+                                         : modo ? ((d[8] == 'D' && d[9] == 'S' && d[10] == 'K') || (d[8] == 'C' && d[9] == 'D' && d[10] == 'T')) : ((d[8] == 'T' && d[9] == 'A' && d[10] == 'P') || (d[8] == 'T' && d[9] == 'Z' && d[10] == 'X')))) { lfn_ok = 0; continue; }
+            for (i = 0; i < 11U; i++) s = (u8)((((s & 1U) ? 0x80U : 0U) + (s >> 1)) + d[i]);
+            if (lfn_ok && s == lfn_ck && lfn[0] == '.') { lfn_ok = 0; continue; }       /* "._juego.tap" de macOS y demas ocultos a la unix */
+            (*total)++;
+            if (n < max) {
+                fatx_ent *o = &out[n];
+                if (lfn_ok && s == lfn_ck && lfn[0]) {
+                    for (i = 0; i + 1U < ZX_NOM && lfn[i]; i++) o->nom[i] = lfn[i];
+                    o->nom[i] = 0;
+                    if (modo == 3 && lfn[i] && i > 8U) {                       /* cortado (los TOSEC pasan de 100): la extension al final, */
+                        o->nom[i - 4U] = '.';                                   /* que cinta_caras.c la cuenta en la clave */
+                        for (u32 k = 0; k < 3U; k++) o->nom[i - 3U + k] = (char)(d[8U + k] >= 'A' && d[8U + k] <= 'Z' ? d[8U + k] + 32U : d[8U + k]);
+                    }
+                } else {
+                    u32 m = 8U, q = 0;
+                    while (m && d[m - 1U] == ' ') m--;
+                    for (i = 0; i < m; i++) o->nom[q++] = (char)((d[12] & 0x08U) && d[i] >= 'A' && d[i] <= 'Z' ? d[i] + 32U : d[i]);
+                    m = 3U;
+                    while (m && d[8U + m - 1U] == ' ') m--;
+                    if (m) { o->nom[q++] = '.'; for (i = 0; i < m; i++) o->nom[q++] = (char)((d[12] & 0x10U) && d[8U + i] >= 'A' && d[8U + i] <= 'Z' ? d[8U + i] + 32U : d[8U + i]); }
+                    o->nom[q] = 0;
+                }
+                o->clus = ((u32)rd16(d + 20) << 16) | rd16(d + 26);
+                o->size = rd32(d + 28);
+                o->dir = (u8)es_dir;
+                n++;
+            }
+            lfn_ok = 0;
+        }
+        if (fin) break;
+        sec++;
+        if (!(!fs.fat32 && dir_clus == 0U) && (sec % fs.spc) == 0U) clus = fat_next(clus);
+    }
+    return n;
+}
+int fatx_lista_f(u32 dir_clus, fatx_ent *out, int max, int *total, int todo) { return fatx_lista_x(dir_clus, out, max, total, todo ? 2 : 0); }   /* todo = 1: cualquier fichero (midi.c) */
+int fatx_lista(u32 dir_clus, fatx_ent *out, int max, int *total) { return fatx_lista_x(dir_clus, out, max, total, 0); }    /* perfil ZX: .TAP / .TZX */
+
+/* Perfil CPC (cpc.c): escribe `n` bytes en el fichero (que ya existe: clusters ya asignados) desde la posicion `pos`; los dos, multiplos de 512. Es lo que
+ * cpc.c usa para devolver a la tarjeta los sectores que el CPC ha escrito en una imagen .DSK (el tamano del fichero no cambia). 1 = bien. */
+int fatx_escribe(u32 first, u32 size, u32 pos, const u8 *src, u32 n)
+{
+    static wfile f; static u32 f_first = 0xFFFFFFFFU, f_size = 0;
+    if (!sd_write || !fs.ok || (pos | n) & 511U || pos + n > ((size + 511U) & ~511U)) return 0;
+    if (f_first != first || f_size != size) { wf_open(&f, first, size); f_first = first; f_size = size; }
+    while (n) {
+        u32 cbytes = (u32)fs.spc * 512U, cin = pos % cbytes, sec = cin / 512U, cnt = fs.spc - sec;
+        if (!file_clus_at(&f, pos / cbytes)) return 0;
+        if (cnt > n / 512U) cnt = n / 512U;                              /* sin cruzar el cluster */
+        if (!sd_write(clus_lba(f.clus) + sec, cnt, src)) return 0;
+        src += cnt * 512U; pos += cnt * 512U; n -= cnt * 512U;
+    }
+    return 1;
+}
+
 extern void v99desk_inicio(u8 lay, const char *rom);      /* v99desk.c (rama beta) */
-extern void tape_nextor(int con);                          /* tape.c (rama beta): bit 28, sin Nextor */
+extern void tape_nextor(int con);                         /* tape.c (rama beta): bit 28, sin Nextor */
 static void wg_msg_byte(u8 b)
 {
     static u8 v_lay, v_n;                                               /* rama beta: 'V','5'/'7' + nombre de la ROM + 0 */
@@ -863,9 +994,9 @@ static void wg_msg_byte(u8 b)
         else if (b == 'A') { v_lay = 10; v_n = 0; }                     /* Z1.3.2b8: el mismo escritorio con la ROM en A y B de segunda maquina (D sola) */
         return;
     }
-    if (msg_n == 1 && msg[0] == 'T') {                                  /* 'T','S' + clusters = cinta; 'T','X' = parar */
+    if (msg_n == 1 && msg[0] == 'T') {                                  /* 'T','S' + clusters = cinta (carga rapida); 'T','L' = a velocidad normal (Z1.4.23); 'T','X' = parar */
         if (b == 'X') { msg_n = 0; tape_stop(); return; }
-        if (b != 'S') { msg_n = 0; return; }
+        if (b != 'S' && b != 'L') { msg_n = 0; return; }
     }
     if (msg_n == 1 && msg[0] == 'W' && b == 'T') { msg_n = 0; wg_tone(); return; }   /* 'W','T' = nota de prueba del mezclador */
     if (msg_n == 1 && msg[0] == 'W' && b == 'X') { msg_n = 0; wg_stop_list(); return; }        /* parar la musica */
@@ -879,7 +1010,7 @@ static void wg_msg_byte(u8 b)
     if (msg_n == 14) {
         u32 part = rd32(msg + 2), dir = rd32(msg + 6), file = rd32(msg + 10);
         if (msg[0] == 'W' && msg[1] == 'G') wg_part_ult = part;         /* la ROM que se lanza: su particion es la de FHUNT y la de sus .SRM (dual.c los necesita) */
-        if (msg[0] == 'T') { msg_n = 0; tape_start(part, dir, file); return; }
+        if (msg[0] == 'T') { msg_n = 0; tape_rapida(msg[1] == 'S'); tape_start(part, dir, file); return; }   /* SHIFT+RETURN en el menu = 'L' */
         if (msg[1] >= '0' && msg[1] <= '9') { msg_n = 0; dual_pide((u8)(msg[1] - '0'), part, dir, file); return; }   /* perfil Dual (dual.c): 'W', '0'+MAPPER_ID = esta ROM a la maquina B */
         if (msg[1] == 'P') { msg_n = 0; wg_playlist(part, dir, file); return; }   /* musica del menu (file = pista) */
         if (msg[1] == 'F') { msg_n = 0; wg_playlist_file(part, dir, file); return; }   /* RETURN sobre un .WAV (file = cluster) */

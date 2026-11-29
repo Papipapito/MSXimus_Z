@@ -44,7 +44,14 @@ module v9968_axi_backend #(
     // uno etiqueta con TAG_BITS bits rotatorios y el prefijo fijo ID_PFX (A: 5 bits y 0; B: 5 bits y 32). Con los valores por
     // defecto (6 bits, prefijo 0) es el modulo de siempre, instruccion por instruccion.
     parameter        TAG_BITS  = 6,
-    parameter [5:0]  ID_PFX    = 6'd0
+    parameter [5:0]  ID_PFX    = 6'd0,
+    // 18/11/2026 (Z1.4.18, HRA! v0.99.11): VRAM de 4 MB en 16 bancos de 256 KB. Con VRAM_4MB = 1 el shim manda el
+    // offset de 22 bits sin base: el banco 0 sigue en su sitio de siempre (BANK0_BASE, el que leen el companion y la
+    // cinta) y los bancos 1-15 van a HI_BASE + offset (4 MB libres de la DDR, ver docs/tecnica/03-mapas-memoria.md).
+    // Las dos bases tienen a cero los bits que ocupa el offset, asi que la direccion sale con un OR, sin sumador.
+    parameter        VRAM_4MB   = 0,
+    parameter [31:0] BANK0_BASE = 32'h1028_0000,
+    parameter [31:0] HI_BASE    = 32'h0D00_0000
 )(
     // ---- canales VRAM (dominio aclk; protocolo wv2 nivel/pulso) ----
     input  wire        a_req,         // NIVEL: se mantiene hasta ver a_done
@@ -203,9 +210,12 @@ module v9968_axi_backend #(
     //   linea de 128 b: VRAM_BASE + {addr[21:4], 4'b0}  (rafaga de 2 beats)
     //   palabra de 32 b: VRAM_BASE + {addr[21:3], 3'b0} (beat que la contiene)
     // ------------------------------------------------------------------
-    wire [31:0] a_line_addr = VRAM_BASE + {10'd0, a_addr[21:4], 4'b0000};
-    wire [31:0] b_line_addr = VRAM_BASE + {10'd0, b_addr[21:4], 4'b0000};
-    wire [31:0] a_word_addr = VRAM_BASE + {10'd0, a_addr[21:3], 3'b000};
+    function [31:0] fis(input [21:0] off);       // offset de 4 MB -> direccion de la DDR (solo con VRAM_4MB)
+        fis = (off[21:18] == 4'd0) ? (BANK0_BASE | {14'd0, off[17:0]}) : (HI_BASE | {10'd0, off});
+    endfunction
+    wire [31:0] a_line_addr = VRAM_4MB ? fis({a_addr[21:4], 4'b0000}) : VRAM_BASE + {10'd0, a_addr[21:4], 4'b0000};
+    wire [31:0] b_line_addr = VRAM_4MB ? fis({b_addr[21:4], 4'b0000}) : VRAM_BASE + {10'd0, b_addr[21:4], 4'b0000};
+    wire [31:0] a_word_addr = VRAM_4MB ? fis({a_addr[21:3], 3'b000})  : VRAM_BASE + {10'd0, a_addr[21:3], 3'b000};
     wire [7:0]  a_strb      = a_addr[2] ? {a_wmask, 4'b0000} : {4'b0000, a_wmask};
 
     // ------------------------------------------------------------------

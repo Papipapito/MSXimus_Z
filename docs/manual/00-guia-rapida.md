@@ -1,6 +1,6 @@
 # Guía rápida del MSXimus Z
 
-Cómo se usa el MSXimus Z (Z1.4.9) el primer día: qué conectar, qué se ve al encender, qué hace cada pantalla del menú y qué teclas tiene. Frases cortas y solo lo que hace falta. El detalle de cada cosa está en los capítulos del manual, enlazados en cada apartado y al final.
+Cómo se usa el MSXimus Z (Z1.5.3) el primer día: qué conectar, qué se ve al encender, qué hace cada pantalla del menú y qué teclas tiene. Frases cortas y solo lo que hace falta. El detalle de cada cosa está en los capítulos del manual, enlazados en cada apartado y al final.
 
 **¿Placa nueva, sin nada grabado?** Antes de esto va la [puesta en funcionamiento](02-instalacion.md#puesta-en-funcionamiento-paso-a-paso) del capítulo 02: lo que hace falta y cómo dejarla instalada, en unos diez minutos y sin Vivado.
 
@@ -108,7 +108,7 @@ La pantalla **Ajustes** tiene una sola página y se sale con ESC **sin guardar**
 | **Mezclador de audio** | | Abre la página del mezclador |
 | **Save & Restart** | | Guarda todo en la QSPI y reinicia el MSX |
 
-Debajo sale la versión del sistema (`Z1.4.9`), la misma de la cabecera del panel F12 y de la OLED.
+Debajo sale la versión del sistema (`Z1.5.3`), la misma de la cabecera del panel F12 y de la OLED.
 
 | Tecla | Acción |
 |---|---|
@@ -180,7 +180,7 @@ Se refresca cada segundo.
 
 | Bloque | Qué dice |
 |---|---|
-| Cabecera | `MSXimus Z` y la versión (`Z1.4.9`) |
+| Cabecera | `MSXimus Z` y la versión (`Z1.5.3`) |
 | Sistema | Temperatura del chip (verde hasta 60 °C, amarillo hasta 75, rojo más), su máximo, tensiones internas y tiempo encendido |
 | Tarjeta SD | La de TF2: tamaño en MB y errores, o `sin tarjeta` |
 | USB | Cuántos dispositivos y de qué tipo |
@@ -196,6 +196,8 @@ Se refresca cada segundo.
 | **U** | Abrir la página de actualización |
 | **P** | Abrir la página de perfiles |
 | **F12** | Cerrar el panel |
+
+Los **perfiles** (P) cambian la placa por otra máquina: Música, Dual, Turbo R, Turbo R V9990 y, desde la Z1.4.11, **ZX Spectrum** (en la página de perfiles, *Spectrum*), que no es un MSX y tiene su propio [capítulo 13](13-perfil-zx.md); desde la Z1.4.12, también **Amstrad CPC** ([capítulo 14](14-perfil-cpc.md)). El MSX de siempre es el perfil *Normal*.
 
 ![Panel F12: vídeo](capturas/08-f12-video.png)
 
@@ -313,3 +315,4 @@ El [capítulo 10](10-problemas.md) lista los síntomas, la causa probable y qué
 | [10. Problemas frecuentes](10-problemas.md) | Por síntoma |
 | [11. Cinta virtual](11-cinta.md) | TSX y CAS |
 | [12. Actualizar por la red](12-actualizar.md) | F12, U, canales, ranuras |
+| [13. El perfil ZX Spectrum](13-perfil-zx.md) | Un Spectrum 48K / 128K en la placa: instalarlo, cintas TAP y TZX, teclas |

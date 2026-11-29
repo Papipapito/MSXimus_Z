@@ -35,13 +35,18 @@ module v9968_vram_shim #(
                                               // (tras la sample RAM del OPL4)
     parameter        SPC = `SHIM_SPC_DEFAULT, // 10/11/2026: 1 = CACHE DE SPRITES aparte (bloque _M1 mas abajo).
                                               // La Zynq la pone a 1; el Tang (60K/138K) sigue sin ella.
-    parameter        SPC_SOLO = `SHIM_SPC_SOLO_DEFAULT // 1 (solo con SPC): los fills de sprite NO entran en la sc-cache
+    parameter        SPC_SOLO = `SHIM_SPC_SOLO_DEFAULT, // 1 (solo con SPC): los fills de sprite NO entran en la sc-cache
+    // 18/11/2026: 1 = VRAM de 4 MB (HRA! v0.99.11: R#28-R#30 dan A21..A18). Las direcciones de palabra internas pasan de 16 a
+    // 20 bits (vram_address[21:2]), las etiquetas de las tres caches llevan los 4 bits altos (los indices NO cambian) y
+    // bk_addr/bk2_addr = {palabra, 2'b00} SIN VRAM_BASE (el backend pone la base; VRAM_BASE se ignora).
+    // 0 = como siempre: solo se usa vram_address[17:2] (los bits [21:18] se ignoran) y el shim es logicamente identico.
+    parameter        VRAM_4MB = 0
 )(
     input  wire        clk_vdp,          // 85.909 MHz
     input  wire        rst_n,
 
     // ---- lado V9968 (vdp.v parcheado) ----
-    input  wire [17:2] vram_address,
+    input  wire [21:2] vram_address,     // con VRAM_4MB = 0 solo cuenta [17:2]
     input  wire        vram_write,
     input  wire        vram_valid,       // PULSO
     input  wire [31:0] vram_wdata,
@@ -110,6 +115,25 @@ module v9968_vram_shim #(
 // ============================================================================
 localparam SC_FILL_POLICY = 3'd1;
 
+// ---- 18/11/2026 VRAM_4MB: anchuras que dependen de la VRAM. Con VRAM_4MB = 0 valen lo de siempre (16 / 10 / 4 / 5).
+localparam AW  = (VRAM_4MB != 0) ? 20 : 16;  // direccion de PALABRA (addr[AW+1:2])
+localparam WTW = AW - 6;                     // etiqueta de la ventana de fondo: addr[AW-1:6]
+localparam CTW = AW - 12;                    // etiqueta de la sc-cache: addr[AW-1:12]
+localparam STW = AW - 11;                    // etiqueta de la cache de sprites: addr[AW-1:11]
+wire [AW-1:0] vaddr = vram_address[AW+1:2];  // palabra pedida por el VDP (con 4 MB lleva el banco en [19:16])
+// direccion de BYTE para el backend: con 4 MB la palabra tal cual y la base la pone el backend; sin ello VRAM_BASE + palabra
+function [21:0] bk_a(input [AW-1:0] w);
+    reg [2*AW+1:0] c;                        // {ceros, palabra, 2'b00}: se toman los 22 bits bajos (sin avisos de anchura)
+    begin
+        /* verilator lint_off BLKSEQ */
+        c = {{AW{1'b0}}, w, 2'b00};          // temporal de la funcion (al inlinarse en el always secuencial)
+        /* verilator lint_on BLKSEQ */
+        bk_a = (VRAM_4MB != 0) ? c[21:0] : (VRAM_BASE + {4'd0, w[15:0], 2'b00});
+    end
+endfunction
+// constantes y zancada a ancho AW (la zancada aprendida sigue siendo de 16 bits: vale 8/16/32/64)
+localparam [AW-1:0] ONE = 1;
+
 localparam C_BG      = 3'd1;
 localparam C_SPRITE  = 3'd2;
 // _165b: faltaban las otras dos etiquetas del arbitro (vdp_vram_interface.v:115-118).
@@ -130,15 +154,15 @@ localparam C_REFILL  = 3'd7;   // _187: clase MUDA de las relecturas write-alloc
 // ciclo 2 = chequeo OBL (obl_w registrado; sin colision: vram_valid van
 // separados >=8 ciclos).
 // ============================================================================
-reg [41:0] pw_mem [0:255];               // {tag[9:0], data[31:0]} (BSRAM)
+reg [WTW+31:0] pw_mem [0:255];           // {tag[WTW-1:0], data[31:0]} (BSRAM)
 reg [255:0] pw_v;                        // valid en fabric
-reg [41:0] pwq;                          // lectura sincrona registrada
+reg [WTW+31:0] pwq;                      // lectura sincrona registrada
 reg        pwq_v;                        // valid del indice leido
 
 // escritura de la ventana (solo el backend): registros de fill
 reg        pww_en;
 reg [7:0]  pww_idx;
-reg [9:0]  pww_tag;
+reg [WTW-1:0] pww_tag;
 reg [31:0] pww_data;
 
 // ============================================================================
@@ -211,7 +235,7 @@ reg [7:0]  sc_d0 [0:8191];               // lane byte 0 (BSRAM) — _148 FIX A: 
 reg [7:0]  sc_d1 [0:8191];
 reg [7:0]  sc_d2 [0:8191];
 reg [7:0]  sc_d3 [0:8191];
-reg [3:0]  sc_tag [0:8191];              // addr[17:14] (BSRAM)
+reg [CTW-1:0] sc_tag [0:8191];           // addr[AW+1:14] (BSRAM)
 reg sc_v [0:8191];                       // _120d: valids EN BSRAM 8192x1 —
                                          // los FF con su mux y el decode de CE
                                          // eran el reincidente de placement
@@ -226,26 +250,26 @@ wire       scv_ready = scv_swp[13];
 
 // lecturas sincronas registradas (salidas BSRAM + valid)
 reg [7:0]  scq_d0, scq_d1, scq_d2, scq_d3;
-reg [3:0]  scq_tag;
+reg [CTW-1:0] scq_tag;
 reg        scq_v;                        // salida del puerto BSRAM de sc_v
 
 // etapa 1 del lookup (bg con miss de ventana, o sprite)
 reg        spr_p1;
-reg [15:0] spr_addr1;                    // addr[17:2]
+reg [AW-1:0] spr_addr1;                    // addr[AW+1:2]
 reg [4:0]  spr_tag1;
 
 // etapa 1 del write-check
 reg        wrk_p1;
-reg [15:0] wrk_addr1;
+reg [AW-1:0] wrk_addr1;
 reg [31:0] wrk_data1;
 reg [3:0]  wrk_mask1;                    // DQM (0 = escribir byte)
 reg [2:0]  wrk_cls1;                     // _187: clase del escritor (CPU/COMANDO)
-reg [15:0] last_bgmiss;                  // _188: ultima palabra de bg fallida
+reg [AW-1:0] last_bgmiss;                  // _188: ultima palabra de bg fallida
 reg [7:0]  miss_age;                     // _188: ciclos desde ese miss (satura a 255)
 reg        vb_rep2;                      // _188: el miss en la etapa VB era repetido
 wire       bg_rep = (spr_addr1 == last_bgmiss) && (miss_age != 8'hFF);   // _188
 reg        rf_p;                         // _187: refill decidido (registrado, T+2)
-reg [15:0] rf_addr;
+reg [AW-1:0] rf_addr;
 // _176: refill de escrituras no-residentes (write-allocate diferido)
 
 // OBL en dos fases (v4): obl_pend lanza la lectura BSRAM de la ventana
@@ -253,7 +277,7 @@ reg [15:0] rf_addr;
 reg        obl_pend;
 reg        obl_chk;
 reg        obl_do;                       // _121b: fase 3 (comparador registrado)
-reg [15:0] obl_w;
+reg [AW-1:0] obl_w;
 // _147 PROFUNDIDAD DE PREFETCH (lookahead OBL) — HIPOTESIS REFUTADA, se queda 2.
 // Hipotesis: con el DDR3 real (191ns media, 757ns PICO = ~8 palabras a 93ns/
 // palabra) el colchon de +2 llega TARDE en los picos -> subir el lookahead
@@ -270,7 +294,7 @@ reg [15:0] obl_w;
 // unico lever real es un write-allocate de PALABRA COMPLETA (riesgo: bytes no
 // escritos quedarian rancios) — fuera del alcance de este cambio. obl_la=2 es
 // identico al +2 historico; el knob deja el experimento documentado.
-localparam [15:0] obl_la = 16'd2;
+localparam [AW-1:0] obl_la = 2;
 // _127: PREDICCION DE ZANCADA. El scroll H rompe el stream +1 DOS veces
 // por linea (arranque y wrap del ring): ~28k px rancios/frame en
 // tb_scroll (las franjas de la foto 4300). Parchear la oferta no vale
@@ -292,6 +316,8 @@ localparam [15:0] obl_la = 16'd2;
 // linea N+1 del mismo stream sigue a +stride).
 reg [15:0] bg_prev0, bg_prev1;           // ultimo fetch bg POR STREAM
 reg [15:0] stride;                       // zancada aprendida (0 = no)
+wire [AW+15:0] stride_cat = {{AW{1'b0}}, stride};
+wire [AW-1:0]  stride_x   = stride_cat[AW-1:0];   // stride extendida con ceros a AW bits
 // _127J EL CAMINANTE: la radiografia (tb_scroll +SHIM_DBG_DROPS) enseno que
 // CADA linea se fetchea DOS VECES (line-doubling): el 2o pase aparece como
 // wrap -31 POR LINEA (6912 wraps, todos stride=32, ya en quiet) y durante
@@ -336,10 +362,10 @@ reg        obl_walked;                   // correa: 1 walk por slot OBL
 // streams (bit 14) y el salto se ve en los dos. Con una sola ranura por
 // direccion, la segunda deteccion sobrescribia a la primera y se perdia media
 // frontera. Indice = spr_addr1[14].
-reg [15:0] flip_dst_p [0:1];             // tras salto POSITIVO, por stream
-reg [15:0] flip_tgt_p [0:1];
-reg [15:0] flip_dst_n [0:1];             // tras salto NEGATIVO, por stream
-reg [15:0] flip_tgt_n [0:1];
+reg [AW-1:0] flip_dst_p [0:1];             // tras salto POSITIVO, por stream
+reg [AW-1:0] flip_tgt_p [0:1];
+reg [AW-1:0] flip_dst_n [0:1];             // tras salto NEGATIVO, por stream
+reg [AW-1:0] flip_tgt_n [0:1];
 reg [1:0]  flip_pf_p, flip_pf_n;         // frontera pendiente, por stream
 // Ventana de magnitud que cuenta como conmutacion de pagina. Cota inferior muy
 // por encima del wrap del scroll H (<=64) y superior por debajo del retorno de
@@ -363,7 +389,7 @@ reg [31:0] c_flipdet;                    // conmutaciones DETECTADAS
 reg [31:0] c_flippf;                     // veces que el caminante precalento
 reg [31:0] c_walk;                       // veces que el caminante disparo (total)
 `endif
-reg [15:0] wk_tgt;                       // objetivo del walk REGISTRADO (el
+reg [AW-1:0] wk_tgt;                       // objetivo del walk REGISTRADO (el
                                          // sumador +stride-2 fuera del cono
                                          // de obl_w: obl_w es estable desde
                                          // el hit hasta la fase 3, el valor
@@ -378,13 +404,13 @@ reg [15:0] wk_tgt;                       // objetivo del walk REGISTRADO (el
 // resulto CODIGO MUERTO — la radiografia de deltas entre wraps demostro que
 // el V9968 fetchea bg de forma CONTINUA tambien durante el blanking, solo
 // que lineal y sin wraps: nunca hay hueco >8192 ciclos que detectar.)
-reg [15:0] obl_w_c, obl_w_d;             // _123: la direccion VIAJA con la
+reg [AW-1:0] obl_w_c, obl_w_d;             // _123: la direccion VIAJA con la
                                          // tuberia (un hit nuevo pisaba obl_w
                                          // con la fase 3 aun en vuelo: se
                                          // perdia una direccion y se duplicaba
                                          // otra = agujero en la cadena)
 reg        pfB_pend;                     // _123b: semilla del fetch (miss +1 o
-reg [15:0] pfB_wr;                       // rescate) REGISTRADA — el push desde
+reg [AW-1:0] pfB_wr;                       // rescate) REGISTRADA — el push desde
                                          // el ciclo del compare colgaba pfq del
                                          // DO del BSRAM (la familia critica
                                          // pw_mem DO -> pfq de _121b, resucito
@@ -396,7 +422,7 @@ reg [15:0] pfB_wr;                       // rescate) REGISTRADA — el push desd
 // escritura muxeada de la cache (1 solo write-site por array): el FILL
 // (completacion rq de sprite) espera en fill_* si el ciclo lo usa un update
 reg        fill_pend;
-reg [15:0] fill_addr;
+reg [AW-1:0] fill_addr;
 reg [31:0] fill_word;
 reg        fill_nosc;                    // _M1: este fill no se escribe en la sc-cache (ver SPC_SOLO)
 reg        fill_sp;                      // _150: el fill viene de un fetch de
@@ -406,14 +432,14 @@ reg        fill_sp;                      // _150: el fill viene de un fetch de
 // cola de prefetch (_120c: 8 plazas — mas prefetch en vuelo para los
 // modos de 256B/linea; tambien resiembra el placement, que con nombres
 // no se inmuta: Gowin solo baraja con cambios ESTRUCTURALES)
-reg [15:0] pfq [0:7];                    // addr[17:2]
+reg [AW-1:0] pfq [0:7];                    // addr[AW+1:2]
 reg [2:0]  pfq_wp, pfq_rp;
 wire       pfq_empty = (pfq_wp == pfq_rp);
 wire       pfq_full  = (pfq_wp + 3'd1 == pfq_rp);
 
 // cola de escrituras (8 plazas: {mask,wdata,addr}; _148 FIX B: cada entrada
 // es UNA op de backend, no hasta 4)
-reg [51:0] wq [0:15];                    // {mask[3:0], wdata[31:0], addr[17:2]} — _186b (caza del veneno MSX1,
+reg [AW+35:0] wq [0:15];                    // {mask[3:0], wdata[31:0], addr[AW+1:2]} — _186b (caza del veneno MSX1,
                                          // 05/08): 8->16 plazas. En G1/G2 el fetch de display mata de hambre el
                                          // drenaje (~39us medidos en tb_vramsoak_glue) y una rafaga OTIR (5,9us/
                                          // byte) desbordaba las 8 => escrituras CPU PERDIDAS en silencio. 16 =
@@ -431,7 +457,7 @@ wire       wq_full  = (wq_wp + 4'd1 == wq_rp);
 // de comandos esperando su rdata_en para siempre = el cuelgue de SC5 en HW,
 // y a la CPU con el buffer de prefetch rancio = el rastro del cursor.
 // bg/sprite (tolerantes, se autocuran) solo encolan si quedan >=3 libres.)
-reg [20:0] rq [0:15];                    // {tag[4:0], addr[17:2]} (_120e: 16 plazas, umbrales iguales)
+reg [AW+4:0] rq [0:15];                    // {tag[4:0], addr[AW+1:2]} (_120e: 16 plazas, umbrales iguales)
 reg [3:0]  rq_wp, rq_rp;
 wire [3:0] rq_used  = rq_wp - rq_rp;
 wire       rq_empty = (rq_wp == rq_rp);
@@ -455,7 +481,7 @@ wire       rq_room_soft = (rq_used <= 4'd12);  // hueco para bg/sprite (_121:
 // contadores salen por COM11 (palabra 5) y responden la pregunta en placa:
 // pisadas~59/s => era esto (y el FIFO de 4 ES el fix); pisadas=0 => el
 // agujero esta mas arriba y toca radiografia de posicion.
-reg [20:0] bgp [0:3];                          // {tag[4:0], addr[15:0]}
+reg [AW+4:0] bgp [0:3];                          // {tag[4:0], addr[AW-1:0]}
 reg [1:0]  bgp_wp, bgp_rp;
 wire       bgp_empty = (bgp_wp == bgp_rp);
 wire       bgp_full  = (bgp_wp + 2'd1 == bgp_rp);
@@ -472,7 +498,7 @@ reg        pkov_p;                             // _127: pisada, registrada 1 cic
 // addr+stride en esta cola lateral, drenada SOLO con todo ocioso (4o
 // brazo del lanzador). +4 palabras/linea ~ +6%, servidas en tiempo muerto
 // (el hblank tiene ~16us sin BK RD; el deadline real es la linea, 63us).
-reg [15:0] ecq [0:3];                          // addr[17:2] linea siguiente
+reg [AW-1:0] ecq [0:3];                          // addr[AW+1:2] linea siguiente
 reg [1:0]  ecq_wp, ecq_rp;
 wire       ecq_empty = (ecq_wp == ecq_rp);
 wire       ecq_full  = (ecq_wp + 2'd1 == ecq_rp);
@@ -539,7 +565,7 @@ reg        pwv_set_p;                    // _120: set de pw_v retrasado 1 ciclo
 reg [7:0]  pwv_set_i;                    //       (alineado con el dato negedge)
 reg  [1:0] cur_kind;                     // 0=pf, 1=rq, 2=wq
 reg        cur_half;                     // mitad baja(0)/alta(1) de la palabra
-reg [15:0] cur_addrw;                    // addr[17:2] de la palabra en curso
+reg [AW-1:0] cur_addrw;                    // addr[AW+1:2] de la palabra en curso
 reg [4:0]  cur_tag;                      // para rq
 reg [31:0] cur_word;                     // acumulador de lectura
 // _148 FIX B — MAQUINARIA DE ESCRITURA BYTE-A-BYTE RETIRADA. Ya no existen:
@@ -579,22 +605,22 @@ reg [31:0] late_data;
 // que un prefetch pueda atravesar (bsy serializa: mientras la escritura vuela,
 // nada mas se lanza). Quedan SOLO las 8 comparaciones contra la cola wq.
 wire [15:0] pf_dm;                        // que entradas de wq casan el word (_186b: 16)
-assign pf_dm[0] = wq_vld[0] && (wq[0][15:0] == cur_addrw);
-assign pf_dm[1] = wq_vld[1] && (wq[1][15:0] == cur_addrw);
-assign pf_dm[2] = wq_vld[2] && (wq[2][15:0] == cur_addrw);
-assign pf_dm[3] = wq_vld[3] && (wq[3][15:0] == cur_addrw);
-assign pf_dm[4] = wq_vld[4] && (wq[4][15:0] == cur_addrw);
-assign pf_dm[5] = wq_vld[5] && (wq[5][15:0] == cur_addrw);
-assign pf_dm[6] = wq_vld[6] && (wq[6][15:0] == cur_addrw);
-assign pf_dm[7] = wq_vld[7] && (wq[7][15:0] == cur_addrw);
-assign pf_dm[8] = wq_vld[8] && (wq[8][15:0] == cur_addrw);
-assign pf_dm[9] = wq_vld[9] && (wq[9][15:0] == cur_addrw);
-assign pf_dm[10] = wq_vld[10] && (wq[10][15:0] == cur_addrw);
-assign pf_dm[11] = wq_vld[11] && (wq[11][15:0] == cur_addrw);
-assign pf_dm[12] = wq_vld[12] && (wq[12][15:0] == cur_addrw);
-assign pf_dm[13] = wq_vld[13] && (wq[13][15:0] == cur_addrw);
-assign pf_dm[14] = wq_vld[14] && (wq[14][15:0] == cur_addrw);
-assign pf_dm[15] = wq_vld[15] && (wq[15][15:0] == cur_addrw);
+assign pf_dm[0] = wq_vld[0] && (wq[0][AW-1:0] == cur_addrw);
+assign pf_dm[1] = wq_vld[1] && (wq[1][AW-1:0] == cur_addrw);
+assign pf_dm[2] = wq_vld[2] && (wq[2][AW-1:0] == cur_addrw);
+assign pf_dm[3] = wq_vld[3] && (wq[3][AW-1:0] == cur_addrw);
+assign pf_dm[4] = wq_vld[4] && (wq[4][AW-1:0] == cur_addrw);
+assign pf_dm[5] = wq_vld[5] && (wq[5][AW-1:0] == cur_addrw);
+assign pf_dm[6] = wq_vld[6] && (wq[6][AW-1:0] == cur_addrw);
+assign pf_dm[7] = wq_vld[7] && (wq[7][AW-1:0] == cur_addrw);
+assign pf_dm[8] = wq_vld[8] && (wq[8][AW-1:0] == cur_addrw);
+assign pf_dm[9] = wq_vld[9] && (wq[9][AW-1:0] == cur_addrw);
+assign pf_dm[10] = wq_vld[10] && (wq[10][AW-1:0] == cur_addrw);
+assign pf_dm[11] = wq_vld[11] && (wq[11][AW-1:0] == cur_addrw);
+assign pf_dm[12] = wq_vld[12] && (wq[12][AW-1:0] == cur_addrw);
+assign pf_dm[13] = wq_vld[13] && (wq[13][AW-1:0] == cur_addrw);
+assign pf_dm[14] = wq_vld[14] && (wq[14][AW-1:0] == cur_addrw);
+assign pf_dm[15] = wq_vld[15] && (wq[15][AW-1:0] == cur_addrw);
 wire pf_dirty = |pf_dm;
 
 // [niquelado B, bug #15 del informe] AQUI VIVIO el "_148 FIX B" (fusionar el
@@ -679,7 +705,7 @@ wire pf_dirty = |pf_dm;
 // tanto no anade trafico (la unica clase de cambio que ha funcionado nunca
 // aqui). Pero primero MEDIR quien falla.
 // ============================================================================
-function [7:0] w_idx(input [15:0] v);
+function [7:0] w_idx(input [AW-1:0] v);       // solo mira v[14:0]: con 4 MB el banco va en la etiqueta
     w_idx = v[7:0] ^ {v[14], 7'b0};
 endfunction
 // _148 FIX A: indice de 13 bits. El pliegue XOR con v[14] (el bit de STREAM
@@ -777,21 +803,21 @@ endfunction
 // referencia. Es la prueba automatica de que el caso VALIDADO EN PLACA no se
 // rompe — correrla SIEMPRE antes de sintetizar esto.
 // ===========================================================================
-function [12:0] c_idx13(input [15:0] v);
+function [12:0] c_idx13(input [AW-1:0] v);   // solo mira v[14:0]: con 4 MB el banco va en la etiqueta
     c_idx13 = { v[12] ^ v[13], v[11] ^ v[14], v[10:0] };
 endfunction
 
 // ---- write-mux de la cache de sprites (1 solo write-site por array):
 // UPDATE (write-check con tag-match, byte a byte por mascara DQM) tiene
 // prioridad; el FILL espera en fill_pend al primer ciclo libre.
-wire wrk_hit  = wrk_p1 && scq_v && (scq_tag == wrk_addr1[15:12]);
+wire wrk_hit  = wrk_p1 && scq_v && (scq_tag == wrk_addr1[AW-1:12]);
 // _121b (timing): el fill cede el puerto si hay write-check EN VUELO
 // (wrk_p1, un FF), sin esperar al comparador de tags que lee de la BSRAM
 // (sc_tag DO -> wrk_hit -> CE de los 4096 sc_v era la familia critica).
 // Efecto: con write y fill simultaneos el fill espera 1 ciclo aunque el
 // write no fuera a usar el puerto — bookkeeping, fuera del camino de 8.
 // _150 FIX DE COHERENCIA nº2 (agujero PRE-EXISTENTE simetrico del anterior).
-// scq_* se captura de `sc_*[c_idx13(vram_address)]` en el MISMO flanco en que un
+// scq_* se captura de `sc_*[c_idx13(vaddr)]` en el MISMO flanco en que un
 // fill puede estar escribiendo esos arrays; la lectura no-bloqueante devuelve la
 // foto ANTERIOR al fill. Si en ese flanco lo que hay en el bus es una ESCRITURA,
 // su write-check de T+1 razona con un scq_* obsoleto y decide mal:
@@ -908,7 +934,7 @@ wire [7:0] scw_b3 = wrk_hit ? wrk_data1[31:24] : fill_word[31:24];
 `endif
 localparam VB_N    = `VB_ENTRIES;
 localparam VB_PW   = `VB_PTRW;
-reg [15:0] vb_a [0:VB_N-1] /* synthesis syn_ramstyle = "registers" */; // clave = addr[17:2] COMPLETA
+reg [AW-1:0] vb_a [0:VB_N-1] /* synthesis syn_ramstyle = "registers" */; // clave = addr[AW+1:2] COMPLETA
 reg [31:0] vb_w [0:VB_N-1] /* synthesis syn_ramstyle = "registers" */; // dato de 32 bits
 reg [VB_N-1:0] vb_val;                   // valids
 reg [VB_PW-1:0] vb_rr;                   // puntero de reemplazo round-robin
@@ -965,11 +991,11 @@ generate if (SPC != 0) begin : g_spc
     reg  [7:0]  spc_d1 [0:2047];
     reg  [7:0]  spc_d2 [0:2047];
     reg  [7:0]  spc_d3 [0:2047];
-    reg  [5:0]  spc_tv [0:2047];         // {valid, etiqueta v[15:11]}
+    reg  [STW:0]  spc_tv [0:2047];         // {valid, etiqueta v[AW-1:11]}
     reg  [7:0]  spcq_d0, spcq_d1, spcq_d2, spcq_d3;
-    reg  [5:0]  spcq_tv;
-    wire [10:0] spc_ri   = vram_address[12:2];                       // v[10:0] de la peticion de este ciclo
-    wire        spc_upd  = wrk_p1 && spcq_tv[5] && (spcq_tv[4:0] == wrk_addr1[15:11]);
+    reg  [STW:0]  spcq_tv;
+    wire [10:0] spc_ri   = vaddr[10:0];                       // v[10:0] de la peticion de este ciclo
+    wire        spc_upd  = wrk_p1 && spcq_tv[STW] && (spcq_tv[STW-1:0] == wrk_addr1[AW-1:11]);
     wire        spc_fill = fill_now && fill_sp;                      // nunca coincide con spc_upd (fill_now exige !wrk_p1)
     wire [10:0] spc_wi   = spc_upd ? wrk_addr1[10:0] : fill_addr[10:0];
     always @(posedge clk_vdp) begin
@@ -992,10 +1018,10 @@ generate if (SPC != 0) begin : g_spc
     wire        spt_we = !scv_ready || spc_fill;
     wire [10:0] spt_wi = !scv_ready ? scv_swp[10:0] : fill_addr[10:0];
     always @(posedge clk_vdp) begin
-        if (spt_we) spc_tv[spt_wi] <= scv_ready ? {1'b1, fill_addr[15:11]} : 6'd0;
-        spcq_tv <= scv_ready ? spc_tv[spc_ri] : 6'd0;
+        if (spt_we) spc_tv[spt_wi] <= scv_ready ? {1'b1, fill_addr[AW-1:11]} : {(STW+1){1'b0}};
+        spcq_tv <= scv_ready ? spc_tv[spc_ri] : {(STW+1){1'b0}};
     end
-    assign spc_hit1 = (spr_tag1[4:2] == C_SPRITE) && spcq_tv[5] && (spcq_tv[4:0] == spr_addr1[15:11]);
+    assign spc_hit1 = (spr_tag1[4:2] == C_SPRITE) && spcq_tv[STW] && (spcq_tv[STW-1:0] == spr_addr1[AW-1:11]);
     assign spc_dat1 = {spcq_d3, spcq_d2, spcq_d1, spcq_d0};
 end
 else begin : g_sin_spc
@@ -1007,7 +1033,7 @@ endgenerate
 // ETAPA 2 del lookup (T+2): lo que fallo ventana + sc-cache en T+1 llega aqui
 // con el veredicto del CAM y su dato ya REGISTRADOS.
 reg        vb_p2;                        // hay un miss de etapa 1 en vuelo
-reg [15:0] vb_addr2;
+reg [AW-1:0] vb_addr2;
 reg [4:0]  vb_tag2;
 reg        vb_hit2;                      // acierto del victim buffer
 reg [31:0] vb_dat2;
@@ -1019,23 +1045,23 @@ reg [31:0] c_vbhit;                      // telemetria de SIMULACION (sin
 // leccion _117a — nada de lecturas asincronas de arrays grandes) ----
 always @(posedge clk_vdp) begin
     if (scw_we0) sc_d0[scw_idx] <= scw_b0;
-    scq_d0 <= sc_d0[c_idx13(vram_address)];
+    scq_d0 <= sc_d0[c_idx13(vaddr)];
 end
 always @(posedge clk_vdp) begin
     if (scw_we1) sc_d1[scw_idx] <= scw_b1;
-    scq_d1 <= sc_d1[c_idx13(vram_address)];
+    scq_d1 <= sc_d1[c_idx13(vaddr)];
 end
 always @(posedge clk_vdp) begin
     if (scw_we2) sc_d2[scw_idx] <= scw_b2;
-    scq_d2 <= sc_d2[c_idx13(vram_address)];
+    scq_d2 <= sc_d2[c_idx13(vaddr)];
 end
 always @(posedge clk_vdp) begin
     if (scw_we3) sc_d3[scw_idx] <= scw_b3;
-    scq_d3 <= sc_d3[c_idx13(vram_address)];
+    scq_d3 <= sc_d3[c_idx13(vaddr)];
 end
 always @(posedge clk_vdp) begin
-    if (fill_sc) sc_tag[c_idx13(fill_addr)] <= fill_addr[15:12];
-    scq_tag <= sc_tag[c_idx13(vram_address)];
+    if (fill_sc) sc_tag[c_idx13(fill_addr)] <= fill_addr[AW-1:12];
+    scq_tag <= sc_tag[c_idx13(vaddr)];
 end
 // _120d: puerto BSRAM de los valids (write-site unico muxeado + lectura
 // gated: durante el barrido post-reset todo se lee como invalido)
@@ -1043,7 +1069,7 @@ wire        scv_we = !scv_ready || fill_sc;
 wire [12:0] scv_wi = !scv_ready ? scv_swp[12:0] : c_idx13(fill_addr);
 always @(posedge clk_vdp) begin
     if (scv_we) sc_v[scv_wi] <= scv_ready;
-    scq_v <= scv_ready ? sc_v[c_idx13(vram_address)] : 1'b0;
+    scq_v <= scv_ready ? sc_v[c_idx13(vaddr)] : 1'b0;
 end
 
 // ---- BSRAM de la VENTANA (v4): 1R muxeado + 1W del backend ----
@@ -1055,7 +1081,7 @@ end
 // etapa los recaptura a mitad de ciclo y la BSRAM (posedge) los ve
 // estables ~5.8ns a cada lado de su flanco: hold y setup por
 // construccion. pww_en/pww_idx no cambian (sus caminos no violaban).
-reg [41:0] pww_word_n;
+reg [WTW+31:0] pww_word_n;
 reg  [7:0] pww_idx_n;
 reg        pww_en_n;
 always @(negedge clk_vdp) begin
@@ -1075,7 +1101,7 @@ end
 // y el fetch/write-check conserva pw_mem en exclusiva. Cero contencion en
 // ambos sentidos, 256x42b extra de BSRAM.
 wire       obl_read_now = obl_pend;
-wire [7:0] pw_ridx = w_idx(vram_address);
+wire [7:0] pw_ridx = w_idx(vaddr);
 always @(posedge clk_vdp) begin
     if (pww_en_n) pw_mem[pww_idx_n] <= pww_word_n;
     pwq <= pw_mem[pw_ridx];
@@ -1085,16 +1111,16 @@ end
 // de una BSRAM entera: las columnas BSRAM son escasas y el macro extra
 // desplazaba el placement del motor de comandos (8 dados seguidos
 // violando conos ff_command/ff_ny_b que en la _125 cerraban).
-reg [9:0]  pw_tagB [0:255];              // espejo de TAGs — lector: solo OBL
-reg [9:0]  pwqB_tag;
+reg [WTW-1:0] pw_tagB [0:255];              // espejo de TAGs — lector: solo OBL
+reg [WTW-1:0] pwqB_tag;
 always @(posedge clk_vdp) begin
-    if (pww_en_n) pw_tagB[pww_idx_n] <= pww_word_n[41:32];
+    if (pww_en_n) pw_tagB[pww_idx_n] <= pww_word_n[WTW+31:32];
     pwqB_tag <= pw_tagB[w_idx(obl_w)];
 end
 reg        pwqB_v;
 
 // (_148 FIX B: sd_base y nxt_byte RETIRADOS con la maquinaria byte-a-byte)
-wire [15:0] nxt_w   = vram_address[17:2] + 16'd1;   // palabra siguiente (OBL)
+wire [AW-1:0] nxt_w = vaddr + ONE;   // palabra siguiente (OBL)
 
 // _140 WRITE-THROUGH-UPDATE de la VENTANA (raiz del miss-durante-escritura):
 // una escritura de comando que CASA una entrada viva de la ventana (mismo
@@ -1106,7 +1132,7 @@ wire [15:0] nxt_w   = vram_address[17:2] + 16'd1;   // palabra siguiente (OBL)
 // (wrk_mask1 = DQM, 0 = escribir) sobre el dato viejo. El puerto de escritura
 // de pw_mem (pww) queda muxeado update-vs-fill: en colision GANA el update y
 // el fill se DESCARTA (autocura via miss->rescate, igual que pf_dirty).
-wire wu_hit = wrk_p1 && pwq_v && (pwq[41:32] == wrk_addr1[15:6]);
+wire wu_hit = wrk_p1 && pwq_v && (pwq[WTW+31:32] == wrk_addr1[AW-1:6]);
 wire [31:0] wu_merged = {
     wrk_mask1[3] ? pwq[31:24] : wrk_data1[31:24],
     wrk_mask1[2] ? pwq[23:16] : wrk_data1[23:16],
@@ -1147,7 +1173,7 @@ always @(posedge clk_vdp or negedge rst_n) begin
         spr_p1 <= 0; spr_addr1 <= 0; spr_tag1 <= 0;
         wrk_p1 <= 0; wrk_addr1 <= 0; wrk_data1 <= 0; wrk_mask1 <= 4'hF;
         wrk_cls1 <= 0; rf_p <= 0; rf_addr <= 0;        // _187
-        last_bgmiss <= 16'hFFFF; miss_age <= 8'hFF; vb_rep2 <= 0;   // _188
+        last_bgmiss <= {AW{1'b1}}; miss_age <= 8'hFF; vb_rep2 <= 0;   // _188
         obl_pend <= 0; obl_chk <= 0; obl_do <= 0; obl_w <= 0;
         bg_prev0 <= 0; bg_prev1 <= 0; stride <= 0; obl_walked <= 0;
         // _163 v2: reset de las ranuras de frontera. ⚠️ Esto NO puede ir bajo
@@ -1347,7 +1373,7 @@ always @(posedge clk_vdp or negedge rst_n) begin
         if (wu_hit) begin
             pww_en   <= 1'b1;
             pww_idx  <= w_idx(wrk_addr1);
-            pww_tag  <= wrk_addr1[15:6];
+            pww_tag  <= wrk_addr1[AW-1:6];
             pww_data <= wu_merged;
         end
 
@@ -1359,7 +1385,7 @@ always @(posedge clk_vdp or negedge rst_n) begin
         obl_pend <= 1'b0;                       // consumido (el hit lo re-arma)
         obl_chk  <= obl_read_now;
         obl_w_c  <= obl_w;
-        wk_tgt   <= obl_w + stride - obl_la;  // = addr_hit + stride en fase 3 (_147: -obl_la casa con el lookahead)
+        wk_tgt   <= obl_w + stride_x - obl_la;  // = addr_hit + stride en fase 3 (_147: -obl_la casa con el lookahead)
         // _163 v2 ⚠️ SIN el "- obl_la". El wk_tgt de arriba lo lleva para
         // CANCELAR el +obl_la que obl_w ya tiene dentro (se carga como
         // spr_addr1 + obl_la en el hit). flip_dst guarda la direccion CRUDA,
@@ -1367,11 +1393,11 @@ always @(posedge clk_vdp or negedge rst_n) begin
         // frontera+32: dos palabras corto, y el OBL prefetchea de una en una.
         // MEDIDO con ese error: 382 precalentamientos y los fallos INTACTOS
         // en 384. Los contadores de maquinaria son los que lo delataron.
-        flip_tgt_p[0] <= flip_dst_p[0] + stride;
-        flip_tgt_p[1] <= flip_dst_p[1] + stride;
-        flip_tgt_n[0] <= flip_dst_n[0] + stride;
-        flip_tgt_n[1] <= flip_dst_n[1] + stride;
-        obl_do   <= obl_chk && !(pwqB_v && pwqB_tag == obl_w_c[15:6]);
+        flip_tgt_p[0] <= flip_dst_p[0] + stride_x;
+        flip_tgt_p[1] <= flip_dst_p[1] + stride_x;
+        flip_tgt_n[0] <= flip_dst_n[0] + stride_x;
+        flip_tgt_n[1] <= flip_dst_n[1] + stride_x;
+        obl_do   <= obl_chk && !(pwqB_v && pwqB_tag == obl_w_c[AW-1:6]);
         obl_w_d  <= obl_w_c;
         // _127J: caminante (ver arriba) — slot OBL ocioso + zancada => se
         // re-arma la maquinaria de 3 fases hacia la linea siguiente. Un hit
@@ -1386,7 +1412,7 @@ always @(posedge clk_vdp or negedge rst_n) begin
         // anterior + una zancada. Se prefetchea en el MISMO slot ocioso que ya
         // usaba el caminante => CERO trafico nuevo, que es la unica clase de
         // cambio que ha funcionado nunca en este fichero.
-        if (obl_chk && pwqB_v && pwqB_tag == obl_w_c[15:6]
+        if (obl_chk && pwqB_v && pwqB_tag == obl_w_c[AW-1:6]
             && stride != 16'd0 && !obl_walked) begin
             obl_pend   <= 1'b1;
             obl_walked <= 1'b1;
@@ -1432,9 +1458,13 @@ always @(posedge clk_vdp or negedge rst_n) begin
         // ---------- _127: aprendizaje de la zancada (wrap POR STREAM) ----
         if (spr_p1 && spr_tag1[4:2] == C_BG) begin : stride_learn
             reg [15:0] d;
-            d = spr_addr1 - (spr_addr1[14] ? bg_prev1 : bg_prev0);
-            if (spr_addr1[14]) bg_prev1 <= spr_addr1;
-            else               bg_prev0 <= spr_addr1;
+            // 18/11/2026 VRAM_4MB: la zancada, el wrap del scroll y las conmutaciones de pagina (FLIP_LO/HI) son magnitudes de
+            // DENTRO de un banco de 256 KB: se miden con los 16 bits bajos de la palabra (como hasta ahora, bg_prev y d no
+            // se ensanchan). El stream fisico sigue siendo spr_addr1[14]. Los objetivos de prefetch (flip_*, wk_tgt, ecq) SI
+            // llevan la direccion completa, asi que apuntan al banco del fetch.
+            d = spr_addr1[15:0] - (spr_addr1[14] ? bg_prev1 : bg_prev0);
+            if (spr_addr1[14]) bg_prev1 <= spr_addr1[15:0];
+            else               bg_prev0 <= spr_addr1[15:0];
             // _163 SP2: DETECTAR LA CONMUTACION DE PAGINA. No se mira un bit
             // concreto a proposito (SC7/8 la pagina esta en v[13], SC5/6 en
             // v[12]): se detecta por la MAGNITUD del salto dentro del stream.
@@ -1493,14 +1523,14 @@ always @(posedge clk_vdp or negedge rst_n) begin
             // pasaria si la ventana no fuese la que manda aqui).
             // Solo diagnostico: bajo ifdef, cero coste en la build real.
             if (spr_tag1[4:2] == C_BG) begin
-                if (pwq_v && pwq[41:32] == spr_addr1[15:6])
+                if (pwq_v && pwq[WTW+31:32] == spr_addr1[AW-1:6])
                     c_wnhit <= c_wnhit + 32'd1;
-                else if (scq_v && scq_tag == spr_addr1[15:12])
+                else if (scq_v && scq_tag == spr_addr1[AW-1:12])
                     c_schit <= c_schit + 32'd1;
             end
 `endif
             if (spr_tag1[4:2] == C_BG && pwq_v &&
-                pwq[41:32] == spr_addr1[15:6]) begin
+                pwq[WTW+31:32] == spr_addr1[AW-1:6]) begin
                 // HIT de VENTANA: dato + OBL (fase 2)
                 // _122 probo prefetch +2 y ventana 256 contra la "linea
                 // barredora" — NO ERA ESO (59 miss/s intactos en HW): el
@@ -1521,7 +1551,7 @@ always @(posedge clk_vdp or negedge rst_n) begin
                 obl_w      <= spr_addr1 + obl_la;   // _147: lookahead profundo
                 obl_walked <= 1'b0;
             end
-            else if (scq_v && scq_tag == spr_addr1[15:12])
+            else if (scq_v && scq_tag == spr_addr1[AW-1:12])
                 // _137: el re-armado del OBL en el CHIT (_135 micro-fix 2)
                 // RETIRADO — en T2/80col (arranque del MSX-DOS) cada CHIT
                 // disparaba un prefetch inutil: tormenta que saturaba pfq
@@ -1577,7 +1607,7 @@ always @(posedge clk_vdp or negedge rst_n) begin
                     end
                     else begin
                     pfB_pend <= 1'b1;            // semilla +1 (registrada; si
-                    pfB_wr   <= spr_addr1 + 16'd1; // habia OBL retenido cede:
+                    pfB_wr   <= spr_addr1 + ONE; // habia OBL retenido cede:
                                                  // el miss resiembra la cadena)
                     obl_pend  <= 1'b1;
                     // _127: el MISS siempre recupera la linea ACTUAL (+2
@@ -1671,7 +1701,7 @@ always @(posedge clk_vdp or negedge rst_n) begin
             bg_quiet <= 9'd0;
             if (stride != 16'd0 && !ecq_full) begin
                 if (spr_addr1[14] ? (ec_cred1 != 2'd0) : (ec_cred0 != 2'd0)) begin
-                    ecq[ecq_wp] <= spr_addr1 + stride;
+                    ecq[ecq_wp] <= spr_addr1 + stride_x;
                     ecq_wp      <= ecq_wp + 2'd1;
                     if (spr_addr1[14]) ec_cred1 <= ec_cred1 - 2'd1;
                     else               ec_cred0 <= ec_cred0 - 2'd1;
@@ -1732,7 +1762,10 @@ always @(posedge clk_vdp or negedge rst_n) begin
         // La decision va REGISTRADA (rf_p) para no colgar logica nueva del cono
         // DO(sc_tag)->wrk_hit (leccion _121b): el compare solo llega al D de un FF.
         rf_p <= 1'b0;
-        if (wrk_p1 && !wrk_hit && wrk_cls1 == C_CPU && wrk_addr1[15:13] == 3'b000) begin
+        // 18/11/2026 VRAM_4MB: la region identidad (indice == palabra) solo se da en el banco 0 por debajo de la palabra
+        // 0x2000; en otro banco el indice se plegaria con el de las tablas del banco 0 y el refill desalojaria algo. Se
+        // exige banco 0 (con VRAM_4MB = 0 la condicion es la de siempre: [15:13] == 0).
+        if (wrk_p1 && !wrk_hit && wrk_cls1 == C_CPU && wrk_addr1[AW-1:13] == {(AW-13){1'b0}}) begin
             rf_p    <= 1'b1;
             rf_addr <= wrk_addr1;
         end
@@ -1779,18 +1812,18 @@ always @(posedge clk_vdp or negedge rst_n) begin
                     // OJO: vram_wdata_mask es estilo DQM (1 = byte ENMASCARADO,
                     // no se escribe) — vdp_vram_interface pone 4'b1110 para el
                     // byte 0. En la cola se guarda INVERTIDA (1 = escribir).
-                    wq[wq_wp] <= {~vram_wdata_mask, vram_wdata, vram_address};
+                    wq[wq_wp] <= {~vram_wdata_mask, vram_wdata, vaddr};
                     wq_vld[wq_wp] <= 1'b1;
                     wq_wp <= wq_wp + 4'd1;
                 end
                 else c_wqdrop <= c_wqdrop + 16'd1;    // _154: escritura PERDIDA (nunca llega a DDR3)
 `ifdef SHIM_DBG_DROPS
-                if (wq_full) $display("DROP S5_wq_full t=%0t addr=%h", $time, vram_address);
+                if (wq_full) $display("DROP S5_wq_full t=%0t addr=%h", $time, vaddr);
 `endif
                 // write-check (etapa 1): compara los tags BSRAM y aplica el
                 // update de cache byte a byte / la invalidacion de ventana
                 wrk_p1    <= 1'b1;
-                wrk_addr1 <= vram_address;
+                wrk_addr1 <= vaddr;
                 wrk_data1 <= vram_wdata;
                 wrk_mask1 <= vram_wdata_mask;
                 wrk_cls1  <= vram_tag[4:2];       // _187: quien escribe
@@ -1802,7 +1835,7 @@ always @(posedge clk_vdp or negedge rst_n) begin
                 // devolvia el dato ANTERIOR = el rastro del cursor en HW.
                 // Con NT/PGT residentes, el hit responde en 8 ciclos.)
                 spr_p1    <= 1'b1;
-                spr_addr1 <= vram_address;
+                spr_addr1 <= vaddr;
                 spr_tag1  <= vram_tag;
             end
         end
@@ -1841,7 +1874,7 @@ always @(posedge clk_vdp or negedge rst_n) begin
                     if (!pf_dirty && !wu_hit) begin
                         pww_en   <= 1'b1;
                         pww_idx  <= w_idx(cur_addrw);
-                        pww_tag  <= cur_addrw[15:6];
+                        pww_tag  <= cur_addrw[AW-1:6];
                         pww_data <= {w_hi, w_lo};
                         pwv_set_p <= 1'b1;
                         pwv_set_i <= w_idx(cur_addrw);
@@ -1880,7 +1913,7 @@ always @(posedge clk_vdp or negedge rst_n) begin
                         && !pf_dirty && !wu_hit) begin
                         pww_en   <= 1'b1;
                         pww_idx  <= w_idx(cur_addrw);
-                        pww_tag  <= cur_addrw[15:6];
+                        pww_tag  <= cur_addrw[AW-1:6];
                         pww_data <= {w_hi, w_lo};
                         pwv_set_p <= 1'b1;
                         pwv_set_i <= w_idx(cur_addrw);
@@ -2004,9 +2037,9 @@ always @(posedge clk_vdp or negedge rst_n) begin
                 pfq_rp    <= pfq_rp + 3'd1;
                 got_lo <= 1'b0; got_hi <= 1'b0;
                 bsy <= 1'b1; bk_req <= 1'b1; bk_we <= 1'b0;
-                bk_addr  <= VRAM_BASE + {4'd0, pfq[pfq_rp], 2'b00};
+                bk_addr  <= bk_a(pfq[pfq_rp]);
                 bk2_req  <= 1'b1;
-                bk2_addr <= (VRAM_BASE + {4'd0, pfq[pfq_rp], 2'b00}) | 22'd2;
+                bk2_addr <= bk_a(pfq[pfq_rp]) | 22'd2;
             end
             else if (!wq_empty) begin
                 // _148 FIX B: UNA op de PALABRA. La direccion va alineada
@@ -2017,9 +2050,9 @@ always @(posedge clk_vdp or negedge rst_n) begin
                 wq_vld[wq_rp] <= 1'b0;
                 wq_rp     <= wq_rp + 4'd1;
                 bsy <= 1'b1; bk_req <= 1'b1; bk_we <= 1'b1;
-                bk_addr  <= VRAM_BASE + {4'd0, wq[wq_rp][15:0], 2'b00};
-                bk_wdata <= wq[wq_rp][47:16];
-                bk_wmask <= wq[wq_rp][51:48];
+                bk_addr  <= bk_a(wq[wq_rp][AW-1:0]);
+                bk_wdata <= wq[wq_rp][AW+31:AW];
+                bk_wmask <= wq[wq_rp][AW+35:AW+32];
             end
             // _135 micro-fix: !pfB_pend retiene el brazo rq UN ciclo cuando
             // hay siembra (+1 del miss / rescate OBL) aterrizando en pfq —
@@ -2028,14 +2061,14 @@ always @(posedge clk_vdp or negedge rst_n) begin
             // llegaba ~117ns tarde (regimen C del informe 23/07).
             else if (!rq_empty && !late_v && !pfB_pend) begin
                 cur_kind  <= 2'd1;
-                cur_tag   <= rq[rq_rp][20:16];
-                cur_addrw <= rq[rq_rp][15:0];
+                cur_tag   <= rq[rq_rp][AW+4:AW];
+                cur_addrw <= rq[rq_rp][AW-1:0];
                 rq_rp     <= rq_rp + 4'd1;
                 got_lo <= 1'b0; got_hi <= 1'b0;
                 bsy <= 1'b1; bk_req <= 1'b1; bk_we <= 1'b0;
-                bk_addr  <= VRAM_BASE + {4'd0, rq[rq_rp][15:0], 2'b00};
+                bk_addr  <= bk_a(rq[rq_rp][AW-1:0]);
                 bk2_req  <= 1'b1;
-                bk2_addr <= (VRAM_BASE + {4'd0, rq[rq_rp][15:0], 2'b00}) | 22'd2;
+                bk2_addr <= bk_a(rq[rq_rp][AW-1:0]) | 22'd2;
             end
             // _135: drenaje del eco de arranque — prioridad MINIMA, solo
             // con todas las colas vacias (tiempo muerto real). Es un fill
@@ -2048,9 +2081,9 @@ always @(posedge clk_vdp or negedge rst_n) begin
                 ecq_rp    <= ecq_rp + 2'd1;
                 got_lo <= 1'b0; got_hi <= 1'b0;
                 bsy <= 1'b1; bk_req <= 1'b1; bk_we <= 1'b0;
-                bk_addr  <= VRAM_BASE + {4'd0, ecq[ecq_rp], 2'b00};
+                bk_addr  <= bk_a(ecq[ecq_rp]);
                 bk2_req  <= 1'b1;
-                bk2_addr <= (VRAM_BASE + {4'd0, ecq[ecq_rp], 2'b00}) | 22'd2;
+                bk2_addr <= bk_a(ecq[ecq_rp]) | 22'd2;
             end
         end
     end

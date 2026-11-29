@@ -1,0 +1,16 @@
+TinySoundFont (tsf.h) - copia para el nucleo 1 del MSXimus Z (MIDI 2: motor General MIDI con SoundFont .sf2)
+
+Origen:    https://github.com/schellingb/TinySoundFont   (tsf.h)
+Commit:    a3621a19c6504885cd9583e6e26c35bc954fc8ec  "Fix for #134 (#135)" (16/11/2026)
+Licencia:  MIT (LICENSE). Copyright (C) 2017-2023 Bernhard Schelling (basado en SFZero, Copyright (C) 2012 Steve Folta).
+
+Que se ha copiado: solo tsf.h. NO se copia tml.h (lector de SMF): el banco del PC lleva el suyo.
+
+Cambios respecto a tsf.h (todos marcados con comentarios 'MSXimus' o dentro de #ifdef):
+  - TSF_PCM16: las muestras NO se convierten a float (32 MB de .sf2 serian 64 MB de float); fontSamples apunta al chunk smpl del .sf2, que esta
+    entero en memoria (tsf_load_memory), y el render lee 16 bits y aplica 1/32767 a la ganancia. tsf_close no lo libera.
+  - TSF_STEAL_OLDEST: con las voces limitadas (tsf_set_max_voices), si no queda ninguna libre ni en fase de release, se roba la mas antigua
+    en lugar de perder la nota nueva.
+  Las opciones y el asignador se definen en ../midi_gm.cpp (TSF_NO_STDIO, TSF_MALLOC/REALLOC/FREE propios sobre operator new del nucleo 1).
+
+El SoundFont (GeneralUser GS u otro .sf2) NO se incluye en el repositorio: lo pone el usuario en la TF2 (ver docs/tecnica/12-companion.md).

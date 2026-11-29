@@ -82,14 +82,35 @@ void osd_pagina_info(osd_pag p, const osd_info_t *d)
         osd_num(b, d->usb_disp); x = dato(p, 2, 12, C_BLANCO, b);
         dato(p, x, 12, C_GRIS, d->usb_disp == 1U ? T(" dispositivo", " device") : T(" dispositivos", " devices"));
         yusb = tipos_usb(p, 13, d);
+        if (d->usb_tipo[USB_RATON] && d->rat_vel && yusb < 15) {       /* 22/11: la velocidad del raton, que cambia la rueda */
+            static const u8 oct[] = { 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32 };
+            static const char *const es[] = { "x0,25", "x0,4", "x0,5", "x0,6", "x0,75", "x1", "x1,25", "x1,5", "x2", "x2,5", "x3", "x4" };
+            static const char *const en[] = { "x0.25", "x0.4", "x0.5", "x0.6", "x0.75", "x1", "x1.25", "x1.5", "x2", "x2.5", "x3", "x4" };
+            const char *t = "x1";
+            for (unsigned k = 0; k < sizeof oct; k++) if (oct[k] == d->rat_vel) t = osd_ingles ? en[k] : es[k];
+            yusb++;
+            x = dato(p, 2, yusb, C_GRIS, T("Ratón ", "Mouse "));
+            x = dato(p, x, yusb, d->rat_vel == 8 ? C_BLANCO : C_AMARILLO, t);
+            dato(p, x + 1, yusb, C_GRIS, T("(rueda)", "(wheel)"));
+        }
     } else dato(p, 2, 12, C_GRIS, T("nada conectado", "nothing connected"));
     if (d->usb_reinicios && yusb < 15) {                              /* el vigilante reinicio el USB: fila 15, si los tipos no han llegado a ella */
         osd_num(b, d->usb_reinicios);
         x = dato(p, 2, 15, C_GRIS, T("USB reiniciado: ", "USB restarted: ")); dato(p, x, 15, C_AMARILLO, b);
     }
 
-    seccion(p, 16, "MSX");
-    if (d->cpu) {                                                     /* perfiles TR (12/11/2026): manda el R800 (lo elige el programa con CHGCPU) */
+    seccion(p, 16, d->cpc ? "Amstrad CPC" : d->zx ? "ZX Spectrum" : d->otra ? T("Otra máquina", "Other machine") : "MSX");
+    if (d->cpc) {                                                     /* perfil Amstrad CPC (16/11/2026): sin Z80 de MSX, SCREEN, V9968 ni OPL4 */
+        x = dato(p, 2, 17, C_GRIS, T("Perfil ", "Profile ")); dato(p, x, 17, C_AMARILLO, "Amstrad CPC");
+        x = dato(p, 2, 18, C_GRIS, T("Máquina ", "Machine ")); dato(p, x, 18, C_BLANCO, "6128");
+    } else
+    if (d->zx) {                                                      /* perfil ZX Spectrum (14/11/2026): sin Z80 de MSX, SCREEN, V9968 ni OPL4 */
+        x = dato(p, 2, 17, C_GRIS, T("Perfil ", "Profile ")); dato(p, x, 17, C_AMARILLO, "ZX Spectrum");
+        x = dato(p, 2, 18, C_GRIS, T("Máquina ", "Machine ")); dato(p, x, 18, C_BLANCO, d->zx128 ? "128K" : "48K");
+    } else if (d->otra) {                                             /* perfil sin MSX que no es el ZX (CPC): nada de lo del MSX */
+        dato(p, 2, 17, C_GRIS, T("Perfil sin MSX", "Profile without MSX"));
+    } else
+    if (d->cpu) {                                                  /* perfiles TR (12/11/2026): manda el R800 (lo elige el programa con CHGCPU) */
         x = dato(p, 2, 17, C_GRIS, "CPU "); x = dato(p, x, 17, C_AMARILLO, "R800");
         dato(p, x + 1, 17, C_GRIS, d->cpu == 2u ? "DRAM" : "ROM");
     } else {
@@ -97,6 +118,7 @@ void osd_pagina_info(osd_pag p, const osd_info_t *d)
     x = dato(p, x, 17, C_GRIS, " MHz");
     if (d->turbo) dato(p, x + 1, 17, C_AMARILLO, "turbo");
     }
+    if (!d->zx && !d->otra) {                                         /* (SCREEN, video, Turbo R, OPL4 y V9968 completo: cosas del MSX) */
     x = dato(p, 2, 18, C_GRIS, "SCREEN "); osd_num(b, d->screen); x = dato(p, x, 18, C_BLANCO, b);
     x = dato(p, x, 18, C_GRIS, T(" · vídeo ", " · video ")); dato(p, x, 18, C_BLANCO, d->v9990 == 2u ? "V9991" : d->v9990 ? "V9990" : "V9968");
     if (d->tr) {                                                      /* perfil TR: sin V9990 ni Y8950; la ROM de ondas del OPL4 va al final de la fila */
@@ -114,9 +136,25 @@ void osd_pagina_info(osd_pag p, const osd_info_t *d)
     else if (d->yrw801 == YRW801_MAL) dato(p, x, 19, C_ROJO, T("YRW801 no válida", "YRW801 invalid"));
     else dato(p, x, 19, C_GRIS, T("YRW801 comprobando", "YRW801 checking"));
     }
-    x = dato(p, 2, 20, C_GRIS, T("V9968 completo ", "V9968 full "));    /* rama beta: tecla V */
-    x = dato(p, x, 20, d->v43 ? C_AMARILLO : C_BLANCO, d->v43 ? "4:3 Scale3x" : "16:9");
-    dato(p, x + 1, 20, C_GRIS, "(V)");
+    x = dato(p, 2, 20, C_GRIS, "V9968 ");                              /* rama beta: tecla V (4:3 = con Scale3x) */
+    x = dato(p, x, 20, d->v43 ? C_AMARILLO : C_BLANCO, d->v43 ? "4:3" : "16:9");
+    x = dato(p, x + 1, 20, C_GRIS, "(V) · ");
+    x = dato(p, x, 20, d->hz50 ? C_AMARILLO : C_BLANCO, d->hz50 ? "50 Hz" : "60 Hz");   /* 22/11: las cintas a 50 Hz, tecla H */
+    dato(p, x + 1, 20, C_GRIS, "(H)");
+    }
+
+    if (d->midi >= 2) {                                                /* MIDI interno (16/11/2026): el MT-32 de Munt en el nucleo 1; solo si el PL lleva MIDI y hay tarjeta */
+        x = dato(p, 2, 23, C_GRIS, "MIDI ");
+        if (d->midi == 4) {
+            u32 c = d->midi_carga / 10U;
+            x = dato(p, x, 23, C_VERDE, d->midi_corto);
+            x = dato(p, x, 23, C_GRIS, " · ");
+            osd_num(b, c); x = dato(p, x, 23, c < 70U ? C_BLANCO : c < 90U ? C_AMARILLO : C_ROJO, b); dato(p, x, 23, C_GRIS, " %");
+        } else if (d->midi == 3) dato(p, x, 23, C_AMARILLO, T("cargando…", "loading…"));
+        else if (d->midi == 5) dato(p, x, 23, C_ROJO, T("error del núcleo 1", "core 1 error"));
+        else if (d->midi == 6) dato(p, x, 23, C_GRIS, T("apagado", "off"));
+        else dato(p, x, 23, C_GRIS, T("nada que tocar (/MT32/, /MIDI/)", "nothing to play (/MT32/, /MIDI/)"));
+    }
 
     seccion(p, 21, T("Red", "Network"));
     osd_car(p, 2, 22, OSD_A(C_NOCHE, d->ip[0] ? C_VERDE : C_GRIS), G_RED);
@@ -128,7 +166,16 @@ void osd_pagina_info(osd_pag p, const osd_info_t *d)
 
     x = osd_boton(p, 1, 24, C_NOCHE, C_AMARILLO, "U", T("Actualizar", "Update"));
     osd_boton(p, x, 24, C_NOCHE, C_GRIS_CL, "F12", T("Salir", "Exit"));
-    osd_boton(p, 1, 25, C_NOCHE, C_AMARILLO, "P", T("Perfiles", "Profiles"));
+    x = osd_boton(p, 1, 25, C_NOCHE, C_AMARILLO, "P", T("Perfiles", "Profiles"));
+    if (d->midi >= 2 && d->midi != 3) osd_boton(p, x, 25, C_NOCHE, C_AMARILLO, "M", "MIDI");   /* M: la pagina MIDI (entrada, sonido, volumen, reset, buscar ROM y .sf2) */
+    if (d->midi >= 2) {                                                /* volumen del MIDI (16/11/2026): flechas izquierda / derecha (o - / + del teclado numerico) */
+        int xv = d->dual ? 18 : 1;
+        xv = osd_boton(p, xv, 26, C_NOCHE, C_AMARILLO, "←→", T("Vol MIDI", "MIDI vol"));
+        osd_num(b, d->midi_vol); x = dato(p, xv, 26, C_BLANCO, b); dato(p, x, 26, C_GRIS, "/8");
+    }
     if (d->dual) osd_boton(p, 1, 26, C_NOCHE, C_AMARILLO, "B", T("Máquina B", "Machine B"));      /* perfil Dual (2/11): la maquina B */
-    dato(p, 1, 27, C_GRIS, T("El MSX está en pausa.", "The MSX is paused."));
+    if (d->cpc) osd_boton(p, 1, 26, C_NOCHE, C_AMARILLO, "Z", "Amstrad CPC");                    /* perfil Amstrad CPC (16/11): el navegador de discos y cintas */
+    if (d->zx) osd_boton(p, 1, 26, C_NOCHE, C_AMARILLO, "Z", "ZX Spectrum");                     /* perfil ZX Spectrum (14/11): el navegador de cintas */
+    if (d->cinta) { x = osd_boton(p, 1, 27, C_NOCHE, C_AMARILLO, "C", T("Cinta", "Tape")); dato(p, x, 27, C_GRIS, T("(MSX en pausa)", "(MSX paused)")); }   /* cinta del MSX puesta (22/11): sus caras */
+    else dato(p, 1, 27, C_GRIS, d->zx || d->otra ? T("La máquina está en pausa.", "The machine is paused.") : T("El MSX está en pausa.", "The MSX is paused."));
 }

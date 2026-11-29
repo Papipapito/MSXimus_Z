@@ -20,7 +20,7 @@ Solo vale a pantalla completa; en la ventana del escritorio no cambia nada.
 
 **Scanlines**: en Ajustes (tecla S en el menú, [capítulo 04](04-menu.md)), *Enable Scanlines* oscurece al 50 % una de cada tres líneas, el aspecto de un monitor de la época. De fábrica está en Off. Se aplica en el momento de cambiarla, sin reiniciar nada; para que sobreviva al apagado hay que pasar por *Save & Restart*, que la guarda con el resto de ajustes en la QSPI de la placa.
 
-**50 Hz**: el software que pone el VDP en 50 Hz funciona. La salida sigue siendo 720p60:
+**50 Hz**: el software que pone el VDP en 50 Hz funciona. Las **cintas** pueden lanzarse a 50 Hz: en la página de información del panel F12, la tecla **H** cambia entre 50 y 60 Hz, y el ajuste se guarda. Con 50 Hz, antes de la orden de carga se teclea `VDP(10)=VDP(10) OR 2`, y los juegos europeos de cinta van a su velocidad (desde la Z1.4.24). La salida sigue siendo 720p60:
 
 - En el **V9968**, la imagen se convierte a 60 Hz: el V9968 normaliza los dos modos a 240 líneas nativas y el puente hace siempre el mismo ×3, así que las scanlines también salen de una de cada tres en 50 Hz. Es el modo menos probado y su geometría en el V9968 no está medida: si algún juego europeo se ve raro en 50 Hz, es lo primero que mirar.
 - En el **V9990**, el PAL (R#7 bit 3) da 313 líneas a 50 Hz, el ritmo de los juegos que lo piden; el puente repite un cuadro de cada seis para llenar los 60 Hz de la salida.
@@ -38,7 +38,8 @@ El MSXimus Z lleva dos VDP, cada uno con su propia imagen, y **una sola salida H
 
 ### Cómo se conmuta
 
-- **Automático, de ida**: cuando un programa enciende la pantalla del V9990 (bit 7 del R#8) en un modo que el puente captura, la HDMI pasa al V9990 y **se queda ahí**. Los apagados de pantalla del juego (cambios de fase, cargas) muestran negro, como con un GFX9000 de verdad. El automático actúa con todos los modos salvo B6, el único que el puente no captura.
+- **Automático, de ida**: cuando un programa enciende la pantalla del V9990 (bit 7 del R#8) en un modo que el puente captura, la HDMI pasa al V9990 y **se queda ahí**. Los apagados de pantalla del juego (cambios de fase, cargas) muestran negro, como con un GFX9000 de verdad. El automático actúa con todos los modos del V9990.
+- **Automático, de vuelta** (desde la Z1.5.3): al salir de un programa V9990 a MSX-DOS o a BASIC, la HDMI vuelve sola al V9968. Pasa cuando se juntan tres cosas: la pantalla del V9990 apagada, el MSX escribiendo en la pantalla del V9968 (el `A>` del DOS o el `Ok` del BASIC) y el V9990 quieto unos 0,3 segundos. Un juego que apaga la pantalla para cargar una fase no escribe en el V9968, así que se queda en negro como antes.
 - **Tecla Pausa** (la del teclado USB): conmuta a mano entre el V9968 y el V9990. Cada conmutación cuesta al monitor un segundo o dos de reenganche, porque las dos señales 720p no van en fase. Al pulsarla se desarma el automático hasta el siguiente reset, para poder mirar el V9968 mientras un programa V9990 sigue encendiendo su pantalla.
 - **Reset del MSX**: vuelve siempre al V9968 y rearma el automático.
 - Desde el PC, `tools/vsel.tcl` hace lo mismo que la tecla Pausa. El menú apaga la pantalla del V9990 al arrancar.
@@ -49,7 +50,7 @@ La fila *MSX* del panel F12 y la línea *VDP* de la OLED dicen qué chip está e
 
 Es el *tiny9990* de buppu3 (BSD-3), en los puertos 60h-6Fh. Lo que ve el software:
 
-- Modos de patrones P1 y P2 y bitmap B1 a B4, con paleta de 2, 4 y 8 bpp y color directo (BD8, BD16 y YJK/YUV), sobre una VRAM de 512 KB.
+- Modos de patrones P1 y P2 y bitmap B1 a B7 (B5 es el 640 × 400 y B6 el 640 × 480), con paleta de 2, 4 y 8 bpp y color directo (BD8, BD16 y YJK/YUV), sobre una VRAM de 512 KB.
 - Comandos de bloque, incluidos los que pasan datos por la CPU (CMMC y CMMM) a 2, 4, 8 y 16 bpp.
 - **Entrelazado** (IL + EO): cada campo trae las filas pares o impares y el puente las teje en un cuadro de 480 líneas que escala a 720, sin que la imagen salte de campo.
 - **PAL a 50 Hz** (R#7 bit 3), como se ha dicho arriba.
@@ -58,7 +59,9 @@ Es el *tiny9990* de buppu3 (BSD-3), en los puertos 60h-6Fh. Lo que ve el softwar
 
 En 212 líneas el V9990 tiene un borde negro arriba y abajo (unas 42 líneas de salida arriba y 43 abajo): es el del chip, y no se recorta.
 
-El modo B6 el puente no lo captura; el resto, sí.
+Para ver todos los modos del V9990 uno a uno está **V99MODOS.COM** (en la carpeta `tools/msx/v99modos` del repositorio y junto a la beta Z1.5.3; se copia a la tarjeta y se lanza desde MSX-DOS o Nextor). Son 29 pantallas: B1, B2 y B3 a 2, 4, 8 y 16 bpp (con BD8, y YJK y YUV en B1), B4 a B7 a 2 y 4 bpp (lo que tiene el chip), B3 entrelazado, B1 a 50 Hz, P1 y P2. Cada pantalla lleva escritos el modo, la resolución y los colores, una rejilla con todos los colores que puede enseñar y un marco de un punto pegado a los cuatro bordes: si se ve el marco entero, la resolución sale entera. Cualquier tecla pasa al siguiente modo, cursor izquierda vuelve al anterior y ESC sale. Al salir, el V9990 queda apagado y la HDMI vuelve sola al V9968 (en la Z1.5.2 y antes, con Pausa).
+
+Todos los modos salen por la HDMI. B5 (640 × 400) y B6 (640 × 480) se ven a ×2 en horizontal y ×1,5 en vertical: B5 en una franja de 600 líneas centrada, y B6 ocupa la pantalla entera, de 1280 × 720. B6 va con el reloj de 21 MHz en lugar del de 25 MHz del chip y el cuadro sigue saliendo a 60 Hz, aunque con menos líneas de borrado que en el chip (492 en vez de 525).
 
 ### geo3d
 
@@ -78,7 +81,7 @@ El V9968 y el V9990 salen por una sola HDMI y el panel F12 se dibuja encima de e
 
 | Bloque | Qué dice |
 |---|---|
-| Cabecera | `MSXimus Z` y la versión instalada (por ejemplo `Z1.4.9`) |
+| Cabecera | `MSXimus Z` y la versión instalada (por ejemplo `Z1.5.3`) |
 | Sistema | **Temperatura** del chip (die) y la máxima registrada, en verde por debajo de 60 °C, en amarillo hasta 75 y en rojo por encima; **tensiones** Vint, Vaux y Vbram (alimentaciones internas, leídas por el XADC del Zynq); y el tiempo **encendida** |
 | Tarjeta SD | La de TF2: tamaño en MB y, si los hay, el número de errores; o `sin tarjeta` |
 | USB | Cuántos dispositivos hay y de qué tipo (teclados, ratones, mandos, discos, hubs) |
@@ -91,6 +94,8 @@ La temperatura es el dato que más se mira: el XC7Z020 ronda los **80 °C sin di
 Porque F12 es del panel, el **turbo va en F11**.
 
 En esta página, **V** alterna la pantalla completa del V9968 entre 16:9 y 4:3 con Scale3x ([sección 1](#1-la-salida)); la fila *V9968 completo* dice cuál está activa (`16:9` o `4:3 Scale3x`).
+
+Con el perfil **ZX Spectrum** cargado, F12 abre otra página, la del Spectrum (el navegador de cintas), y en la de información el bloque *MSX* pasa a llamarse *ZX Spectrum* y dice el perfil y la máquina (48K o 128K), con el botón **Z** para volver a la del Spectrum ([capítulo 13](13-perfil-zx.md)). Con ese perfil la tecla **V** no hace nada: el ajuste es del V9968 del MSX, y la imagen del Spectrum (4:3 o 16:9) se cambia con **A** en su página.
 
 ### La página de actualización
 
@@ -113,7 +118,7 @@ up 00:12:07
 CPU 3.58MHz
 ```
 
-Es decir: la versión, la temperatura del chip, el tamaño de la tarjeta de TF2 (`--` si no hay), los teclados, ratones y mandos USB detectados (`t`, `r`, `m`), la IP del cable (`IP --` si no hay), el chip de vídeo que está en la HDMI (`VDP V9968` o `VDP V9990`), el tiempo encendido y la velocidad de la CPU. Si la comprobación de la tabla de ondas falla, la línea del VDP se sustituye por `YRW801 NO VALIDA`. No admite color ni gráficos del MSX: son ocho filas de texto de 8×8 y nada más. La conduce el ARM por cuatro pines GPIO, así que cambiar lo que muestra es tocar `oled.c` del companion, sin recompilar la FPGA.
+Es decir: la versión, la temperatura del chip, el tamaño de la tarjeta de TF2 (`--` si no hay), los teclados, ratones y mandos USB detectados (`t`, `r`, `m`), la IP del cable (`IP --` si no hay), el chip de vídeo que está en la HDMI (`VDP V9968` o `VDP V9990`), el tiempo encendido y la velocidad de la CPU. Si la comprobación de la tabla de ondas falla, la línea del VDP se sustituye por `YRW801 NO VALIDA`; con el perfil ZX Spectrum cargado esa línea dice `ZX SPECTRUM`. No admite color ni gráficos del MSX: son ocho filas de texto de 8×8 y nada más. La conduce el ARM por cuatro pines GPIO, así que cambiar lo que muestra es tocar `oled.c` del companion, sin recompilar la FPGA.
 
 ## 5. El V9968
 

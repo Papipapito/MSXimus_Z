@@ -25,12 +25,14 @@ const ota_perfil_t *ota_perfil(int i);
 int  ota_perfil_estado(int i);              /* OPS_*: mira mxpf_estado(), la lista de la ultima vez que se leyo la tarjeta */
 int  ota_perfiles_descargables(void);      /* 1 = se pueden bajar: son de la serie que corre o de la que ya esta grabada en la B (si no, no se baja nada) */
 int  ota_perfiles_viejos(void);             /* los OPS_OTRA_SERIE y OPS_OTRA_VERSION: ya en la tarjeta y distintos de los del servidor */
-int  ota_perfil_baja(int i);                /* i >= 0: ese; i < 0: todos los que falten o esten viejos. 0 = no empieza (ver ota_perfil_resultado) */
+int  ota_perfil_baja(int i);                /* i >= 0: ese; i < 0: todos los que falten o esten viejos (los nuevos, solo los que quepan). 0 = no empieza (ver ota_perfil_resultado) */
 int  ota_perfil_en_curso(void);             /* 1 = bajando o instalando */
 void ota_perfil_progreso(u32 *hecho, u32 *total, int *indice);
 /* ultimo resultado: 0 nada, 1 instalado(s) (n_ok, id del ultimo), 2 error de mxpf (codigo MXPF_E_*), 3 error de red o contenido (texto) */
 int  ota_perfil_resultado(int *codigo, int *n_ok, const char **id_o_texto);
 void ota_perfil_olvida(void);               /* borra el resultado (al salir de la vista) */
+int  ota_perfil_liberados(const char **id); /* 24/11/2026: cuantos perfiles (de otro id) libero la ultima descarga para hacer sitio y siguen fuera; *id = el ultimo */
+const char *ota_perfil_quitado(void);       /* el del mismo id que salio de la tarjeta llena y no se pudo instalar ("" = ninguno) */
 
 /* qspi_cfg.c: la QSPI es suya */
 int  qspi_open(void);

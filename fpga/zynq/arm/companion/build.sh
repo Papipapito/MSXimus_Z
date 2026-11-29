@@ -26,9 +26,9 @@ MBED=$(cd ../mbedtls && pwd)
 # -mno-unaligned-access: sin MMU toda la memoria es Strongly-Ordered y un acceso desalineado
 # es DATA ABORT (gcc fusionaba strb en strh/str sobre char[] y osd_render abortaba).
 CFLAGS="-mcpu=cortex-a9 -marm -mfloat-abi=soft -mno-unaligned-access -O2 -ffreestanding -fno-builtin -nostdlib -Wall -Wno-unused-function
-        -DCI_HS_ZYNQ7000 -Ibsp -I. -Ixinput -I$TU -I$STD/common -I$STD/arm/cortexa9 -I$STD/arm/common -I$STD/arm/common/gcc -I$SDPS -I$QSPI -I$DCFG -I$LWC/include -I$LWX/include -I$LWX/netif -I$EMAC -I$GIC
+        -DCI_HS_ZYNQ7000 -Ibsp -I. -I../core1 -Ixinput -I$TU -I$STD/common -I$STD/arm/cortexa9 -I$STD/arm/common -I$STD/arm/common/gcc -I$SDPS -I$QSPI -I$DCFG -I$LWC/include -I$LWX/include -I$LWX/netif -I$EMAC -I$GIC
         -I$MBED/include -I$MBED/library -DMBEDTLS_CONFIG_FILE=\"msximus_mbedtls_config.h\""
-SRCS="start.S main.c mmu.c log.c profile.c mxpf.c inflate.c perfiles.c perfiles_ext.c dual.c dual_disco.c $DCFG/xdevcfg.c $DCFG/xdevcfg_hw.c $DCFG/xdevcfg_intr.c usb_host.c hid_pad.c usb_vigila.c osd.c oled.c v99desk.c qspi_cfg.c wavegame.c tape.c fdd.c ufi_host.c bsp/xqspips_g.c $QSPI/xqspips.c $QSPI/xqspips_hw.c $QSPI/xqspips_options.c $QSPI/xqspips_sinit.c xinput/xinput_host.c bsp/support.c bsp/xsdps_g.c
+SRCS="start.S core1_img.S midi.c midi_pag.c main.c mmu.c log.c profile.c mxpf.c inflate.c perfiles.c perfiles_ext.c dual.c dual_disco.c $DCFG/xdevcfg.c $DCFG/xdevcfg_hw.c $DCFG/xdevcfg_intr.c usb_host.c hid_pad.c raton.c usb_vigila.c osd.c oled.c v99desk.c qspi_cfg.c wavegame.c tape.c cinta_caras.c zx.c cpc.c fdd.c ufi_host.c bsp/xqspips_g.c $QSPI/xqspips.c $QSPI/xqspips_hw.c $QSPI/xqspips_options.c $QSPI/xqspips_sinit.c xinput/xinput_host.c bsp/support.c bsp/xsdps_g.c
       $TU/tusb.c $TU/common/tusb_fifo.c $TU/host/usbh.c $TU/host/hub.c $TU/class/hid/hid_host.c $TU/class/msc/msc_host.c
       $TU/portable/chipidea/ci_hs/hcd_ci_hs.c $TU/portable/ehci/ehci.c
       $SDPS/xsdps.c $SDPS/xsdps_options.c $SDPS/xsdps_sinit.c
@@ -46,6 +46,9 @@ SRCS="start.S main.c mmu.c log.c profile.c mxpf.c inflate.c perfiles.c perfiles_
 MP3DIR=../minimp3
 [ -f "$MP3DIR/minimp3.h" ] || { echo "falta minimp3: ejecutar arm/get_minimp3.sh"; exit 1; }
 mkdir -p build
+# 16/11/2026: el MIDI interno corre en el NUCLEO 1 (core1/, Munt): su imagen se compila antes y core1_img.S la incrusta
+../core1/build_core1.sh > build/core1_build.log 2>&1 || { tail -30 build/core1_build.log; exit 1; }
+tail -3 build/core1_build.log
 objs=""
 for src in $SRCS; do
     o=build/$(basename "${src%.*}").o

@@ -46,7 +46,8 @@ module dbg_mailbox_axi #(
     parameter        ENABLE  = 1,               // 0 = instanciado pero sin trafico (biseccion)
     parameter [31:0] WG_BASE = 32'h1FF8_0000,    // anillo WaveGame (64 KB = 32768 muestras int16); +0x10000 es el SDBUF del proxy
     parameter [31:0] TP_BASE = 32'h1FFA_0000,   // Z1.1: anillo de pulsos de la cinta (64 KB = 16384 entradas de 32 bits)
-    parameter [31:0] V9_BASE = 32'h1FFB_0000    // V9990 por el ARM: control +0x0000, anillo de 16384 entradas de 16 bits en +0x8000
+    parameter [31:0] V9_BASE = 32'h1FFB_0000,   // V9990 por el ARM: control +0x0000, anillo de 16384 entradas de 16 bits en +0x8000
+    parameter [31:0] MIDI_BASE = 32'h1FFC_0000  // MIDI (MIDI_PL, docs/tecnica/18-midi.md): cabeceras +0x00/+0x08, control +0x20, anillo de bytes +0x1000, anillo PCM +0x10000
 )(
     input  wire         clk,
     input  wire         aresetn,
@@ -112,6 +113,25 @@ module dbg_mailbox_axi #(
     output wire         tape_mon,
     output wire         tape_nonextor,          // +0x28 bit 28: sin Nextor (el slot 3-2 desaparece: BASIC limpio para la cinta)
     input  wire         tape_motor,             // 1 = motor en marcha (~ppi_port_c[4])
+    // ---- CINTA RAPIDA (18/11/2026, tape_trap.v; docs/tecnica/10-cinta.md apartado 8). Control +0x28: en[26], bytes[25],
+    //      res[23:22], ack[21:19]. Con bytes = 1 el anillo no lleva pulsos sino entradas {tipo[31:30], ..., dato[7:0]}
+    //      (tipo 0 dato, 1 error, 3 relleno que se tira solo) y el reproductor no corre: la cabeza (tb_have/tb_ent) la
+    //      consume el trap de TAPIN (tb_pop). Telemetria +0xCC [15:7] {seq[2:0], kind[1:0], casrd, tb_have, head_ok, wait}.
+    output wire         tq_en,
+    output wire         tq_fast,
+    output wire [1:0]   tq_res,
+    output wire [2:0]   tq_ack,
+    output reg          tb_have,
+    output reg  [31:0]  tb_ent,
+    input  wire         tb_pop,
+    input  wire [2:0]   tq_seq,
+    input  wire [1:0]   tq_kind,
+    input  wire         tq_casrd,               // el Z80 ha leido el CASRD (registro 14 del PSG) en modo rapido: un cargador propio
+    input  wire         tq_wait,                // el Z80 esta esperando al ARM en el trap
+`ifdef PERFIL_ZX
+    input  wire [2:0]   tape_speed,     // perfil ZX (14/11/2026): 0/1 = velocidad real; 2..7 = la cinta avanza N veces mas deprisa (el turbo de la maquina)
+    output wire         tape_starve,    // perfil ZX: la cinta deberia avanzar y no hay pulsos (el ARM va con retraso y no ha dicho "fin"): el top congela la maquina
+`endif
     // ---- V9990 por el ARM: entradas al inyector (v9990_arm_port.v, mismo reloj) ----
     output wire         v9_en,                  // V9_BASE+0 bit 31
     output reg  [15:0]  v9_ent,                 // entrada en cabeza de la FIFO
@@ -126,6 +146,33 @@ module dbg_mailbox_axi #(
     // posicion fina de B y peticion de foco) y una palabra de telemetria mas (+0xD0): el puntero del raton, la ventana de A y el foco
     output reg  [31:0]  b_ctl2,
     input  wire [63:0]  tel_wm,
+`endif
+`ifdef MIDI_PL
+    // ---- MIDI (16/11/2026, docs/tecnica/18-midi.md): bytes de midi_if.v -> anillo de la DDR; anillo PCM estereo de 32 kHz de la DDR -> mezclador ----
+    input  wire         mi_tx_stb,              // un byte MIDI del MSX (pulso de un ciclo)
+    input  wire [7:0]   mi_tx_byte,
+    input  wire [1:0]   mi_tx_src,              // 1 = MC6850 (Music Module), 2 = MSX-MIDI
+    input  wire [1:0]   mi_act,                 // {8251 con TXEN, MC6850 fuera del reset}: MBOX+0xCC bits 20:19
+    output wire         mi_mm_en,               // MIDI_BASE+0x20 bit 40
+    output wire         mi_msx_en,              // bit 41
+    output wire [3:0]   mi_lvl,                 // bits 35:32 (k/8, tope 8): fila MIDI del mezclador
+    output reg signed [18:0] mi_smp_l,          // PCM de vuelta con la ganancia (bits 37:36), 0 en silencio
+    output reg signed [18:0] mi_smp_r,
+    // MIDI 2 (docs/tecnica/18-midi.md, apartado 14): captura del OPLL (opll_cap.v), silencio del OPLL y camino ARM -> OPL4 (opl4_pcm.v)
+    input  wire         mi_op_v,                // escritura de registro del OPLL pendiente (opll_cap)
+    input  wire [5:0]   mi_op_reg,
+    input  wire [7:0]   mi_op_dat,
+    output wire         mi_op_take,             // el buzon la ha metido en la FIFO
+    output wire         mi_op_cap,              // control bit 42
+    output wire         mi_op_mute,             // bit 43
+    output wire         mi_o4_en,               // bit 44
+    output wire         mi_o4_all,              // bit 45
+    output wire         ao_v,                   // entrada del anillo OPL4 en cabeza: {reg[15:8], dato[7:0]}
+    output wire [15:0]  ao_d,
+    input  wire         ao_pop,                 // opl4_pcm la ha consumido
+    input  wire         ao_app,                 // ... y la ha aplicado
+    input  wire         ao_rej,                 // ... y la ha rechazado el filtro
+    input  wire [3:0]   ao_st,                  // {listo (NEW2), cola del Z80 desbordada, secuencia en curso, 0}
 `endif
     input  wire         v9_own,                 // telemetria +0xC4
     input  wire         v9_busy,
@@ -181,6 +228,65 @@ module dbg_mailbox_axi #(
                      S_WGA = 4'd9, S_WGD = 4'd10, S_TPA = 4'd11, S_TPD = 4'd12;
     localparam [4:0] S_V9A = 5'd13, S_V9D = 5'd14, S_V9CA = 5'd15, S_V9CD = 5'd16, S_V9CE = 5'd17;
     reg [4:0]  st;
+`ifdef MIDI_PL
+    localparam [4:0] S_MCA = 5'd18, S_MCD = 5'd19, S_MWA = 5'd20, S_MWB = 5'd21, S_MPA = 5'd22, S_MPD = 5'd23, S_OPA = 5'd24, S_OPD = 5'd25;
+    // control del ARM (MIDI_BASE+0x20, una vez por ronda). Solo vale con la firma 4D49 en [63:48]; si no, 0 (DDR sin inicializar: el MIDI no existe)
+    reg [63:0] mi_ctl;
+    wire       mi_play  = mi_ctl[31];
+    wire [1:0] mi_gain  = mi_ctl[37:36];
+    wire       mi_txen  = mi_ctl[38];
+    assign mi_mm_en  = mi_ctl[40];
+    assign mi_msx_en = mi_ctl[41];
+    assign mi_op_cap  = mi_ctl[42];
+    assign mi_op_mute = mi_ctl[43];
+    assign mi_o4_en   = mi_ctl[44];
+    assign mi_o4_all  = mi_ctl[45];
+    assign mi_lvl    = (mi_ctl[35:32] > 4'd8) ? 4'd8 : mi_ctl[35:32];
+    wire [15:0] mi_wrp = mi_ctl[15:0];           // tramas escritas por el ARM (mod 65536)
+    // reloj de 32 kHz y hora (marcas de tiempo de los bytes)
+    reg [25:0] mi_acc;
+    reg        mi_tick;
+    reg [31:0] mi_ts;
+    // bytes: FIFO de 16 entradas {src[1:0], byte[7:0], ts[31:0]} -> anillo de 1024 entradas de 8 bytes
+    // MIDI 2: 32 entradas {src[1:0], reg[5:0] (solo src = 3), byte[7:0], ts[31:0]}
+    reg [47:0] mi_txf [0:31];
+    reg [5:0]  mi_tw, mi_tr;
+    reg [15:0] mi_txwr, mi_drops;
+    wire       mi_tx_ok = (mi_tw != mi_tr);
+    wire [47:0] mi_tx_head = mi_txf[mi_tr[4:0]];
+    wire       mi_midi_push = mi_tx_stb && mi_txen;
+    wire       mi_room = ((mi_tw - mi_tr) < 6'd32);
+    assign     mi_op_take = mi_op_v && !mi_midi_push && mi_room;
+    // camino ARM -> OPL4: 2o beat del control (+0x28), anillo de entradas de 16 bits, cabecera 2
+    reg [15:0] mi_o4w, mi_o4rd, mi_o4app;
+    reg [7:0]  mi_o4rej;
+    reg [63:0] mi_o4head;
+    reg [2:0]  mi_o4cnt;
+    reg        mi_cbeat;
+    assign ao_v = (mi_o4cnt != 3'd0);
+    assign ao_d = mi_o4head[15:0];
+    wire [15:0] mi_o4avail = mi_o4w - mi_o4rd;
+    wire       mi_o4_fetch_ok = mi_o4_en && (mi_o4cnt == 3'd0) && (mi_o4avail >= 16'd4) && (mi_o4avail < 16'd32768);
+    wire [63:0] mi_hdr2 = {8'h32, 7'd0, ao_st[3], mi_o4_en, mi_op_mute, mi_op_cap, ao_st[2], ao_st[1], mi_o4cnt, mi_o4rej, mi_o4app, mi_o4rd};
+    // PCM: FIFO de 64 palabras de 64 bits (2 tramas) y voz a 32 kHz
+    reg [63:0] mi_pf [0:63];
+    reg [6:0]  mi_pfw, mi_pfr;
+    wire [6:0] mi_plevel = mi_pfw - mi_pfr;      // 0..64
+    reg [15:0] mi_rd;                            // tramas ya traidas del anillo (mod 65536; direccion = rd[13:0]*4)
+    reg [3:0]  mi_beat;
+    reg [63:0] mi_head;
+    reg        mi_head_ok;
+    reg signed [15:0] mi_raw_l, mi_raw_r;
+    reg [7:0]  mi_under;
+    reg        mi_rnd, mi_hdr;
+    reg [1:0]  mi_job;                           // 0 entrada de bytes, 1 cabecera 1, 2 cabecera 0 (luego 1), 3 cabecera 2 del OPL4
+    reg        mi_r2;                            // la cabecera 1 de esta ronda va seguida de la 2
+    wire [15:0] mi_avail = mi_wrp - mi_rd;
+    wire       mi_fetch_ok = mi_play && (mi_avail >= 16'd32) && (mi_avail < 16'd32768) && (mi_plevel <= 7'd48);
+    wire [7:0] mi_tel = {1'b1, mi_play, mi_txen, mi_act[1], mi_act[0], mi_msx_en, mi_mm_en, 1'b1};   // MBOX+0xCC [23:16]
+    wire [63:0] mi_hdr0 = {16'h4D49, 8'd2, mi_tel, mi_under, 1'b0, mi_plevel, mi_rd};
+    wire [63:0] mi_hdr1 = {mi_ts, mi_drops, mi_txwr};
+`endif
     // ---- V9990 por el ARM: control (V9_BASE+0), FIFO de 32 x 4 entradas ----
     reg [31:0] v9_ctl;
     assign v9_en = v9_ctl[31];
@@ -245,7 +351,19 @@ module dbg_mailbox_axi #(
     reg [7:0]  tp_fetches, tp_unr;
     wire [15:0] tp_avail = tp_wr - tp_rd;
     wire       tp_fetch_ok = tape_play && (tp_avail >= 16'd32) && (tp_flevel <= 6'd16);
-    wire       tp_run = tape_play && (tape_motor || tp_nomotor);
+    wire       tp_bm = tp_ctl[25];   // cinta rapida: el anillo lleva bytes (los consume el trap de TAPIN), el reproductor no corre
+    wire       tp_run = tape_play && !tp_bm && (tape_motor || tp_nomotor);
+    assign tq_en = tp_ctl[26];
+    assign tq_fast = tp_bm;
+    assign tq_res = tp_ctl[23:22];
+    assign tq_ack = tp_ctl[21:19];
+    wire [11:0] tq_tel = {tq_seq, tq_kind, tq_casrd, tb_have, tp_head_ok, tq_wait, 3'd0};   // +0xCC [15:4]
+`ifdef PERFIL_ZX
+    wire [2:0] tp_n = (tape_speed < 3'd2) ? 3'd1 : tape_speed;
+    // +0x28 bit 27 (perfil ZX): el ARM no tiene mas pulsos por ahora (fin de la cinta o pausa). Si esta a 0 y la FIFO se vacia con la cinta
+    // en marcha, es que el ARM va con retraso: la maquina espera (tape_starve) en vez de perder pulsos.
+    assign tape_starve = tp_run && !tp_ctl[27] && (tp_flevel == 6'd0) && !tp_head_ok && (tp_cnt == 31'd0);
+`endif
     wire [30:0] tp_d0 = tp_fifo[tp_frd[4:0]][30:0];   // duracion de la entrada baja de la palabra en cabeza
     wire [30:0] tp_d1 = tp_head[62:32];               // y de la alta (ya en tp_head)
     reg [8:0]  tidx;                 // palabra de la traza en curso (0..511)
@@ -291,8 +409,19 @@ module dbg_mailbox_axi #(
         4'd14: wword = z2a_ring[511:448];   // +0xB0 28..31
         4'd15: wword = {z2a_wi, 8'd0, wg_rd, 8'd0, wg_flevel, wg_fetches, 7'd0, wg_play};   // +0xB8
         5'd16: wword = {v9_tel, tel_mix};       // +0xC0 niveles del mezclador + toggle (V3.7); +0xC4 telemetria del V9990 por el ARM
-        5'd17: wword = {tp_fetches, 20'd0, tp_nomotor, tape_motor, tape_in, tape_play,   // +0xCC estado de la cinta
+`ifdef PERFIL_ZX
+        5'd17: wword = {tp_fetches, 19'd0, 1'b1, tp_nomotor, tape_motor, tape_in, tape_play,   // +0xCC estado de la cinta; bit 4 = 1: este PL es el perfil ZX
                         tp_rd, 2'b00, tp_flevel, tp_unr};                                 // +0xC8 rd, nivel FIFO, underruns
+`elsif PERFIL_CPC
+        5'd17: wword = {tp_fetches, 18'd0, 1'b1, 1'b0, tp_nomotor, tape_motor, tape_in, tape_play,   // +0xCC estado de la cinta; bit 5 = 1: este PL es el perfil CPC (el 4 es el del ZX; en los demas perfiles ambos son 0)
+                        tp_rd, 2'b00, tp_flevel, tp_unr};                                 // +0xC8 rd, nivel FIFO, underruns
+`elsif MIDI_PL
+        5'd17: wword = {tp_fetches, mi_tel, tq_tel, tp_nomotor, tape_motor, tape_in, tape_play,   // +0xCC estado de la cinta; [23:16] = estado del MIDI (bit 16 = "este PL lleva MIDI")
+                        tp_rd, 2'b00, tp_flevel, tp_unr};                                 // +0xC8 rd, nivel FIFO, underruns
+`else
+        5'd17: wword = {tp_fetches, 8'd0, tq_tel, tp_nomotor, tape_motor, tape_in, tape_play,   // +0xCC estado de la cinta; [15:4] cinta rapida
+                        tp_rd, 2'b00, tp_flevel, tp_unr};                                 // +0xC8 rd, nivel FIFO, underruns
+`endif
 `ifdef PERFIL_DUAL
         5'd18: wword = tel_wm;                  // +0xD0 (Dual): puntero, ventana de A y foco (la captura del top)
 `endif
@@ -315,12 +444,18 @@ module dbg_mailbox_axi #(
             wg_head_ok <= 1'b0; wg_beat <= 4'd0; wg_fetches <= 8'd0; wg_acc <= 26'd0; wg_tick <= 1'b0; wg_smp <= 19'sd0; wg_raw <= 16'sd0;
             wg_smp_r <= 19'sd0; wg_raw_r <= 16'sd0;
             tp_ctl <= 32'd0; vid_ctl <= 32'd0; tp_rd <= 16'd0; tp_fwr <= 6'd0; tp_frd <= 6'd0; tp_head <= 64'd0; tp_head_ok <= 1'b0; tp_sub <= 1'b0;
-            tp_cnt <= 31'd0; tp_beat <= 4'd0; tp_fetches <= 8'd0; tp_unr <= 8'd0; tape_in <= 1'b1;
+            tp_cnt <= 31'd0; tp_beat <= 4'd0; tp_fetches <= 8'd0; tp_unr <= 8'd0; tape_in <= 1'b1; tb_have <= 1'b0; tb_ent <= 32'd0;
             M_ARLEN <= 4'd5;
             aw_done <= 1'b0; w_done <= 1'b0; kbd_mbox <= 128'd0;
             joy1 <= 16'd0; joy2 <= 16'd0; mouse_btn <= 8'd0; mouse_dx <= 8'd0; mouse_dy <= 8'd0; mouse_rep <= 1'b0;
             msx_run <= 1'b0; lat_clr <= 1'b0; trace_arm <= 1'b0; trace_auxonly <= 1'b0; net_ps <= 1'b0; s3_ps <= 1'b0; trace_rd_addr <= 10'd0; tidx <= 9'd0; tlo <= 32'd0; cfg_in <= 21'd0;
             tf_d <= 1'b0; trace_pend <= 1'b0;
+`ifdef MIDI_PL
+            mi_ctl <= 64'd0; mi_acc <= 26'd0; mi_tick <= 1'b0; mi_ts <= 32'd0; mi_tw <= 6'd0; mi_tr <= 6'd0; mi_txwr <= 16'd0; mi_drops <= 16'd0;
+            mi_pfw <= 7'd0; mi_pfr <= 7'd0; mi_rd <= 16'd0; mi_beat <= 4'd0; mi_head <= 64'd0; mi_head_ok <= 1'b0; mi_raw_l <= 16'sd0; mi_raw_r <= 16'sd0;
+            mi_under <= 8'd0; mi_rnd <= 1'b0; mi_hdr <= 1'b0; mi_job <= 2'd0; mi_smp_l <= 19'sd0; mi_smp_r <= 19'sd0;
+            mi_o4w <= 16'd0; mi_o4rd <= 16'd0; mi_o4app <= 16'd0; mi_o4rej <= 8'd0; mi_o4head <= 64'd0; mi_o4cnt <= 3'd0; mi_cbeat <= 1'b0; mi_r2 <= 1'b0;
+`endif
 `ifdef PERFIL_TR
             tr_bios <= 1'b0;
 `endif
@@ -349,12 +484,77 @@ module dbg_mailbox_axi #(
                 if (ENABLE && tick == PERIOD[15:0]) begin
                     tick <= 16'd0;
                     M_ARADDR <= MBOX; M_ARID <= 6'd0; M_ARLEN <= 4'd5; M_ARVALID <= 1'b1; r_beat <= 3'd0;
+`ifdef MIDI_PL
+                    mi_rnd <= 1'b1; mi_hdr <= 1'b1;
+`endif
                     st <= S_RD;
                 end
                 else if (ENABLE && wg_fetch_ok) st <= S_WGA;     // 23/09: rafagas entre rondas (estereo)
                 else if (ENABLE && tp_fetch_ok) st <= S_TPA;
                 else if (ENABLE && v9_fetch_ok) st <= S_V9A;
+`ifdef MIDI_PL
+                else if (ENABLE && mi_rnd) begin                 // MIDI: control del ARM (1 beat)
+                    M_ARADDR <= MIDI_BASE + 32'h20; M_ARID <= 6'd5; M_ARLEN <= 4'd1; M_ARVALID <= 1'b1; mi_rnd <= 1'b0; mi_cbeat <= 1'b0;   // 2 beats: control (+0x20) y control del anillo OPL4 (+0x28)
+                    st <= S_MCD;
+                end
+                else if (ENABLE && mi_tx_ok) begin mi_job <= 2'd0; st <= S_MWA; end
+                else if (ENABLE && mi_hdr)   begin mi_hdr <= 1'b0; mi_job <= 2'd2; st <= S_MWA; end
+                else if (ENABLE && mi_fetch_ok) st <= S_MPA;
+                else if (ENABLE && mi_o4_fetch_ok) st <= S_OPA;
+`endif
             end
+`ifdef MIDI_PL
+            S_MCD: if (r_acc) begin
+                if (!mi_cbeat) begin mi_ctl <= (M_RDATA[63:48] == 16'h4D49) ? M_RDATA : 64'd0; mi_cbeat <= 1'b1; end
+                else begin mi_o4w <= (M_RDATA[63:48] == 16'h4D49) ? M_RDATA[15:0] : 16'd0; mi_cbeat <= 1'b0; st <= S_WAIT; end
+            end
+            // camino ARM -> OPL4: una palabra de 64 bits = 4 entradas {reg, dato} del anillo
+            S_OPA: begin
+                M_ARADDR <= MIDI_BASE + 32'h20000 + {17'd0, mi_o4rd[13:2], 3'b000}; M_ARID <= 6'd8; M_ARLEN <= 4'd0;
+                M_ARVALID <= 1'b1;
+                st <= S_OPD;
+            end
+            S_OPD: if (r_acc) begin
+                mi_o4head <= M_RDATA; mi_o4cnt <= 3'd4; mi_o4rd <= mi_o4rd + 16'd4;
+                st <= S_WAIT;
+            end
+            // escritura de una palabra de 64 bits: job 0 = entrada de bytes (y luego la cabecera 1), 2 = cabecera 0 (y luego la 1)
+            S_MWA: begin
+                M_AWID <= 6'd6; M_WID <= 6'd6;
+                case (mi_job)
+                2'd0: begin M_AWADDR <= MIDI_BASE + 32'h1000 + {19'd0, mi_txwr[9:0], 3'b000};
+                            M_WDATA <= {mi_tx_head[31:0], mi_txwr, mi_tx_head[45:40], mi_tx_head[47:46], mi_tx_head[39:32]}; end
+                2'd2: begin M_AWADDR <= MIDI_BASE;        M_WDATA <= mi_hdr0; end
+                2'd3: begin M_AWADDR <= MIDI_BASE + 32'h10; M_WDATA <= mi_hdr2; end
+                default: begin M_AWADDR <= MIDI_BASE + 32'h8; M_WDATA <= mi_hdr1; end
+                endcase
+                M_AWVALID <= 1'b1; M_WVALID <= 1'b1;
+                aw_done <= 1'b0; w_done <= 1'b0;
+                st <= S_MWB;
+            end
+            S_MWB: begin
+                if ((aw_done || aw_acc) && (w_done || w_acc) && b_acc) begin
+                    if (mi_job == 2'd0) begin mi_txwr <= mi_txwr + 16'd1; mi_tr <= mi_tr + 6'd1; mi_job <= 2'd1; st <= S_MWA; end
+                    else if (mi_job == 2'd2) begin mi_job <= 2'd1; mi_r2 <= 1'b1; st <= S_MWA; end
+                    else if (mi_job == 2'd1 && mi_r2) begin mi_job <= 2'd3; mi_r2 <= 1'b0; st <= S_MWA; end
+                    else st <= S_WAIT;
+                end
+            end
+            // PCM: rafaga de 16 beats (32 tramas) del anillo de la DDR a la FIFO
+            S_MPA: begin
+                M_ARADDR <= MIDI_BASE + 32'h10000 + {16'd0, mi_rd[13:0], 2'b00}; M_ARID <= 6'd7; M_ARLEN <= 4'd15;
+                M_ARVALID <= 1'b1; mi_beat <= 4'd0;
+                st <= S_MPD;
+            end
+            S_MPD: begin
+                if (r_acc) begin
+                    mi_pf[mi_pfw[5:0]] <= M_RDATA;
+                    mi_pfw <= mi_pfw + 7'd1;
+                    mi_beat <= mi_beat + 4'd1;
+                    if (mi_beat == 4'd15) begin mi_rd <= mi_rd + 16'd32; st <= S_WAIT; end
+                end
+            end
+`endif
             S_RD: if (ar_acc || !M_ARVALID) st <= S_RDATA;
             S_RDATA: begin
                 if (r_acc) begin
@@ -515,6 +715,50 @@ module dbg_mailbox_axi #(
             default: st <= S_WAIT;
             endcase
 
+`ifdef MIDI_PL
+            // ---- MIDI: 32 kHz exactos, hora, entrada de bytes y voz PCM. play = 0 -> FIFO vacia y rd sigue a wr ----
+            mi_acc  <= (mi_acc + 26'd32000 >= 26'd54000000) ? (mi_acc + 26'd32000 - 26'd54000000) : (mi_acc + 26'd32000);
+            mi_tick <= (mi_acc + 26'd32000 >= 26'd54000000);
+            if (mi_tick) mi_ts <= mi_ts + 32'd1;
+            if (mi_midi_push) begin
+                if (mi_room) begin mi_txf[mi_tw[4:0]] <= {mi_tx_src, 6'd0, mi_tx_byte, mi_ts}; mi_tw <= mi_tw + 6'd1; end
+                else if (mi_drops != 16'hFFFF) mi_drops <= mi_drops + 16'd1;
+            end else if (mi_op_take) begin                                          // MIDI 2: escritura del OPLL (src = 3)
+                mi_txf[mi_tw[4:0]] <= {2'd3, mi_op_reg, mi_op_dat, mi_ts}; mi_tw <= mi_tw + 6'd1;
+            end
+            // MIDI 2: camino ARM -> OPL4. o4_en = 0 -> nada en cabeza, rd sigue a wr y los contadores a 0
+            if (!mi_o4_en) begin
+                mi_o4cnt <= 3'd0; mi_o4app <= 16'd0; mi_o4rej <= 8'd0;
+                if (st != S_OPD) mi_o4rd <= mi_o4w;
+            end else begin
+                if (ao_pop) begin mi_o4head <= {16'd0, mi_o4head[63:16]}; mi_o4cnt <= mi_o4cnt - 3'd1; end
+                if (ao_app) mi_o4app <= mi_o4app + 16'd1;
+                if (ao_rej && mi_o4rej != 8'hFF) mi_o4rej <= mi_o4rej + 8'd1;
+            end
+            if (!mi_play) begin
+                mi_pfr <= mi_pfw; mi_head_ok <= 1'b0; mi_raw_l <= 16'sd0; mi_raw_r <= 16'sd0; mi_under <= 8'd0;
+                if (st != S_MPD) mi_rd <= mi_wrp;
+            end
+            case (mi_gain)                       // ganancia de la voz (como el WaveGame)
+            2'd0: begin mi_smp_l <= {{3{mi_raw_l[15]}}, mi_raw_l};       mi_smp_r <= {{3{mi_raw_r[15]}}, mi_raw_r};       end
+            2'd1: begin mi_smp_l <= {{2{mi_raw_l[15]}}, mi_raw_l, 1'b0}; mi_smp_r <= {{2{mi_raw_r[15]}}, mi_raw_r, 1'b0}; end
+            2'd2: begin mi_smp_l <= {mi_raw_l[15], mi_raw_l, 2'b00};     mi_smp_r <= {mi_raw_r[15], mi_raw_r, 2'b00};     end
+            default: begin mi_smp_l <= {mi_raw_l, 3'b000};               mi_smp_r <= {mi_raw_r, 3'b000};                  end
+            endcase
+            if (mi_tick && mi_play) begin
+                if (!mi_head_ok) begin
+                    if (mi_plevel != 7'd0) begin
+                        mi_head <= mi_pf[mi_pfr[5:0]]; mi_pfr <= mi_pfr + 7'd1; mi_head_ok <= 1'b1;
+                        mi_raw_l <= mi_pf[mi_pfr[5:0]][15:0]; mi_raw_r <= mi_pf[mi_pfr[5:0]][31:16];
+                    end else begin
+                        mi_raw_l <= 16'sd0; mi_raw_r <= 16'sd0;                       // vacia: silencio
+                        if (mi_under != 8'hFF) mi_under <= mi_under + 8'd1;
+                    end
+                end else begin                                                       // 2a trama de la palabra
+                    mi_raw_l <= mi_head[47:32]; mi_raw_r <= mi_head[63:48]; mi_head_ok <= 1'b0;
+                end
+            end
+`endif
             // ---- V9990: en = 0 -> FIFO vacia y rd sigue a wr. Si no, se saca una entrada cada vez que el inyector la consume ----
             if (!v9_en) begin
                 v9_frd <= v9_fwr; v9_hcnt <= 3'd0; v9_ent_v <= 1'b0;
@@ -530,10 +774,25 @@ module dbg_mailbox_axi #(
 
             // ---- cinta: contador de pulsos. play=0 -> FIFO vacia, nivel en reposo y rd sigue a wr ----
             if (!tape_play) begin
-                tp_frd <= tp_fwr; tp_head_ok <= 1'b0; tp_sub <= 1'b0; tp_cnt <= 31'd0; tape_in <= 1'b1;
+                tp_frd <= tp_fwr; tp_head_ok <= 1'b0; tp_sub <= 1'b0; tp_cnt <= 31'd0; tape_in <= 1'b1; tb_have <= 1'b0;
                 if (st != S_TPD) tp_rd <= tp_wr;
+            end else if (tp_bm) begin
+                // cinta rapida: una entrada cada vez en la cabeza (tb_ent); la baja de la palabra primero, la alta queda en tp_head
+                tape_in <= 1'b1; tp_cnt <= 31'd0;
+                if (tb_have) begin
+                    if (tb_pop || tb_ent[31:30] == 2'd3) tb_have <= 1'b0;             // consumida por TAPIN, o relleno
+                end else if (tp_head_ok) begin
+                    tb_ent <= tp_head[63:32]; tb_have <= 1'b1; tp_head_ok <= 1'b0; tp_sub <= 1'b0;
+                end else if (tp_flevel != 6'd0) begin
+                    tb_ent <= tp_fifo[tp_frd[4:0]][31:0]; tp_head <= tp_fifo[tp_frd[4:0]]; tp_frd <= tp_frd + 6'd1;
+                    tb_have <= 1'b1; tp_head_ok <= 1'b1; tp_sub <= 1'b1;
+                end
             end else if (tp_run) begin
+`ifdef PERFIL_ZX
+                if (tp_cnt >= {28'd0, tp_n}) tp_cnt <= tp_cnt - {28'd0, tp_n};   // perfil ZX: N ciclos de cinta por ciclo de reloj (redondea hacia arriba: como mucho 18,5 ns por pulso)
+`else
                 if (tp_cnt != 31'd0) tp_cnt <= tp_cnt - 31'd1;
+`endif
                 else if (!tp_head_ok) begin
                     if (tp_flevel != 6'd0) begin                              // primera entrada de la palabra
                         tp_head <= tp_fifo[tp_frd[4:0]]; tp_frd <= tp_frd + 6'd1; tp_head_ok <= 1'b1; tp_sub <= 1'b1;

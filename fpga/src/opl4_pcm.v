@@ -73,6 +73,17 @@ module opl4_pcm (
     // alive avanza con cada CE del motor: dos lecturas seguidas con el
     // nibble bajo distinto = el dominio del motor esta VIVO. Muestreado en
     // crudo desde clk_host (diagnostico humano, el tearing da igual).
+`ifdef MIDI_PL
+    // ---- MIDI 2 (docs/tecnica/18-midi.md, apartado 14): camino ARM -> parte wave del OPL4, a clk_host (= el del buzon) ----
+    input  wire        ao_en,          // control del ARM: o4_en
+    input  wire        ao_all,         // o4_all: los 24 canales (0 = solo 8..23)
+    input  wire        ao_v,           // entrada del ARM en cabeza: {registro, dato}
+    input  wire [15:0] ao_d,
+    output reg         ao_pop,         // la entrada se ha consumido ...
+    output reg         ao_app,         // ... y aplicado
+    output reg         ao_rej,         // ... y rechazado por el filtro (relleno 0000h: se consume sin contar)
+    output wire [3:0]  ao_st,          // {NEW2 puesto, cola del Z80 desbordada, secuencia en curso, 0}
+`endif
     output wire [7:0]  diag,
     output reg         dbg_tx,         // _111: telemetria UART TX (E22)
     input  wire [3:0]  vid_diag        // _114diag: estado del video (crudo, se
@@ -113,6 +124,7 @@ reg        wr_t, rd_t, st_t;        // toggles de peticion (host -> x1)
 reg [2:0]  req_a3;                  // direccion de la peticion (cuasi-estatica)
 reg [7:0]  req_dat;
 
+`ifndef MIDI_PL
 always @(posedge clk_host or negedge rst_n) begin
     if (!rst_n) begin
         wr_act_d <= 1'b0; rd_dat_d <= 1'b0; rd_st_d <= 1'b0;
@@ -134,6 +146,130 @@ always @(posedge clk_host or negedge rst_n) begin
             st_t <= ~st_t;          // status C4/C6: lectura A=0 (limpia LD2)
     end
 end
+`else
+// ---------------------------------------------------------------------------------------------------------------------
+// MIDI 2: el ARM tambien escribe registros de la parte wave. El motor tiene UN latch de direccion wave (OUT 7Eh) y un unico
+// registro de peticion (req_a3/req_dat + toggle wr_t) que solo se relee cuando la FSM del motor esta libre, asi que:
+//  * cada secuencia del ARM es ATOMICA: A=4 reg, A=5 dato y restauracion del ultimo A=4 que puso el Z80 (z_lat);
+//  * dos toggles seguidos van siempre separados AGAP ciclos de clk_host (2,4 us: la FSM del motor consume una peticion en <~0,6 us);
+//  * mientras dura una secuencia (o quedan accesos por soltar) los accesos del Z80 a C4h-C7h / 7Eh / 7Fh (escrituras y lecturas de 7Fh)
+//    se ENCOLAN en orden (8) y se sueltan al terminar; las lecturas de 7Fh siguen paradas con /WAIT;
+//  * con ao_en = 0 y todo en reposo (qst = Q_IDLE, cola vacia, gap < ARM) el Z80 toggle directo, igual que sin MIDI 2.
+// ---------------------------------------------------------------------------------------------------------------------
+localparam [7:0] AGAP = 8'd128;
+localparam [3:0] Q_IDLE = 4'd0, Q_E1 = 4'd2, Q_E2 = 4'd3, Q_P1 = 4'd4, Q_R = 4'd5, Q_D1 = 4'd7, Q_D2 = 4'd8;
+reg [3:0]  qst;
+reg [7:0]  gap;                      // ciclos que faltan para poder dar otro toggle
+reg        last_arm;                 // el ultimo toggle no fue un acceso directo del Z80 (lo dio el ARM o la cola)
+reg        ready, ovf;
+reg [7:0]  s_dat;
+reg        z_nsel, z_new2;           // copia, EN EL INSTANTE DEL ACCESO del Z80, del estado del motor: latch FM = 105h y NEW2 (decide el tragado de 105h)
+reg        za_nsel, za_new2, za_latv; // lo mismo pero de lo que ya se ha ENVIADO al motor (las secuencias restauran esto, no lo que aun esta en la cola)
+reg [7:0]  za_lat;
+reg [11:0] zq [0:7];                 // {es_lectura, a3[2:0], dato[7:0]}
+reg [2:0]  zq_wp, zq_rp;
+reg [3:0]  zq_n;
+wire       zq_empty = (zq_n == 4'd0);
+wire       ev_w = wr_act && !wr_act_d;
+wire       ev_r = rd_dat && !rd_dat_d;
+wire       direct = (qst == Q_IDLE) && zq_empty && !(gap != 8'd0 && last_arm);
+wire       swallow = ao_en && ready && ev_w && (a3 == 3'd1 || a3 == 3'd3) && z_nsel && !din_r[1];   // el Z80 apagaria NEW2: no se reenvia (z_new2 lo recuerda)
+wire       q_pop = !ev_w && !ev_r && gap == 8'd0 && qst == Q_IDLE && !zq_empty;
+assign ao_st = {ready, ovf, (qst != Q_IDLE), 1'b0};
+
+function ao_valid(input [7:0] r, input all);
+    reg [7:0] r8; integer k; reg ok;
+    begin
+        r8 = r - 8'd8; ok = 1'b0;
+        for (k = 0; k < 10; k = k + 1) if (r8 >= 24*k + 8 && r8 <= 24*k + 23) ok = 1'b1;
+        ao_valid = (r >= 8'd8) && (r <= 8'hF7) && (all || ok);
+    end
+endfunction
+
+task za_apply(input [2:0] a, input [7:0] d);
+    begin
+        case (a)
+            3'd0: za_nsel <= 1'b0;
+            3'd2: za_nsel <= (d == 8'h05);
+            3'd1, 3'd3: if (za_nsel) za_new2 <= d[1];
+            3'd4: begin za_lat <= d; za_latv <= 1'b1; end
+            default: ;
+        endcase
+    end
+endtask
+
+task tog(input [2:0] a, input [7:0] d);
+    begin req_a3 <= a; req_dat <= d; wr_t <= ~wr_t; gap <= AGAP; last_arm <= 1'b1; end
+endtask
+
+always @(posedge clk_host or negedge rst_n) begin
+    if (!rst_n) begin
+        wr_act_d <= 1'b0; rd_dat_d <= 1'b0; rd_st_d <= 1'b0;
+        wr_t <= 1'b0; rd_t <= 1'b0; st_t <= 1'b0;
+        req_a3 <= 3'd0; req_dat <= 8'd0;
+        qst <= Q_IDLE; gap <= 8'd0; last_arm <= 1'b0; ready <= 1'b0; ovf <= 1'b0; s_dat <= 8'd0;
+        z_nsel <= 1'b0; z_new2 <= 1'b0; za_nsel <= 1'b0; za_new2 <= 1'b0; za_latv <= 1'b0; za_lat <= 8'd0; zq_wp <= 3'd0; zq_rp <= 3'd0; zq_n <= 4'd0;
+        ao_pop <= 1'b0; ao_app <= 1'b0; ao_rej <= 1'b0;
+    end
+    else begin
+        wr_act_d <= wr_act;
+        rd_dat_d <= rd_dat;
+        rd_st_d  <= rd_st;
+        ao_pop <= 1'b0; ao_app <= 1'b0; ao_rej <= 1'b0;
+        if (gap != 8'd0) gap <= gap - 8'd1;
+        if (!ao_en) ovf <= 1'b0;
+        // copia de lo que el Z80 hace al motor (siempre, se reenvie o no)
+        if (ev_w && swallow && za_nsel) za_new2 <= din_r[1];                    // el motor sigue con NEW2 = 1, pero el Z80 lo queria apagado
+        if (ev_w) case (a3)
+            3'd0: z_nsel <= 1'b0;
+            3'd2: z_nsel <= (din_r == 8'h05);
+            3'd1, 3'd3: if (z_nsel) z_new2 <= din_r[1];
+            default: ;
+        endcase
+        // accesos del Z80
+        if (ev_w && !swallow) begin
+            if (direct) begin req_a3 <= a3; req_dat <= din_r; wr_t <= ~wr_t; gap <= AGAP; last_arm <= 1'b0; za_apply(a3, din_r); end
+            else if (zq_n != 4'd8) begin zq[zq_wp] <= {1'b0, a3, din_r}; zq_wp <= zq_wp + 3'd1; end
+            else ovf <= 1'b1;
+        end
+        else if (ev_r) begin
+            if (direct) begin rd_t <= ~rd_t; gap <= AGAP; last_arm <= 1'b0; end
+            else if (zq_n != 4'd8) begin zq[zq_wp] <= {1'b1, 3'd5, 8'd0}; zq_wp <= zq_wp + 3'd1; end
+            else ovf <= 1'b1;
+        end
+        if (rd_st && !rd_st_d)
+            st_t <= ~st_t;          // status C4/C6: lectura A=0 (limpia LD2)
+        zq_n <= zq_n + ((((ev_w && !swallow) || ev_r) && !direct && zq_n != 4'd8) ? 4'd1 : 4'd0) - (q_pop ? 4'd1 : 4'd0);
+        // secuenciador del ARM y suelta de la cola (solo con el bus libre este ciclo y pasado el hueco)
+        if (!ev_w && !ev_r && gap == 8'd0) begin
+            case (qst)
+            Q_IDLE: begin
+                if (!zq_empty) begin                                        // primero lo que ha dicho el Z80
+                    if (zq[zq_rp][11]) begin rd_t <= ~rd_t; gap <= AGAP; last_arm <= 1'b1; end
+                    else begin req_a3 <= zq[zq_rp][10:8]; req_dat <= zq[zq_rp][7:0]; wr_t <= ~wr_t; gap <= AGAP; last_arm <= 1'b1; za_apply(zq[zq_rp][10:8], zq[zq_rp][7:0]); end
+                    zq_rp <= zq_rp + 3'd1;
+                end
+                else if (ao_en && !ready) begin tog(3'd2, 8'h05); qst <= Q_E1; end            // NEW2 = 1 para el motor
+                else if (!ao_en && ready) begin tog(3'd2, 8'h05); qst <= Q_D1; end            // NEW2 como lo tenia el Z80
+                else if (ao_en && ready && ao_v) begin
+                    ao_pop <= 1'b1; gap <= 8'd3;                                              // la cabeza del buzon cambia 2 ciclos despues
+                    if (ao_d == 16'd0) ;
+                    else if (!ao_valid(ao_d[15:8], ao_all)) ao_rej <= 1'b1;
+                    else begin tog(3'd4, ao_d[15:8]); s_dat <= ao_d[7:0]; qst <= Q_P1; end
+                end
+            end
+            Q_E1: begin tog(3'd3, 8'h03); qst <= Q_E2; end
+            Q_E2: begin if (za_nsel) tog(3'd2, 8'h05); else tog(3'd0, 8'h00); qst <= Q_IDLE; ready <= 1'b1; end
+            Q_P1: begin tog(3'd5, s_dat); ao_app <= 1'b1; qst <= za_latv ? Q_R : Q_IDLE; end
+            Q_R:  begin tog(3'd4, za_lat); qst <= Q_IDLE; end
+            Q_D1: begin tog(3'd3, za_new2 ? 8'h02 : 8'h00); qst <= Q_D2; end
+            Q_D2: begin if (za_nsel) tog(3'd2, 8'h05); else tog(3'd0, 8'h00); qst <= Q_IDLE; ready <= 1'b0; end
+            default: qst <= Q_IDLE;
+            endcase
+        end
+    end
+end
+`endif
 
 // vuelta: dato de lectura + status + PCM (todos cuasi-estaticos tras toggle)
 // _91: los cruces host<->motor estan declarados ASINCRONOS en el .sdc

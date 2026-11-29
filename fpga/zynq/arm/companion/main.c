@@ -76,6 +76,10 @@ static volatile u32 * const box = (volatile u32 *)SDBOX;
 static XSdPs sd;
 static int   present;
 static u32   card_mb;
+#ifdef MENU2_GRAFICO                 /* Z1.4.23: el menu grafico queda FUERA (vuelve el de texto de siempre); el codigo se guarda para mas adelante */
+#define MENU2_LBA     0xFFFD0000U    /* Z1.4.10: sectores virtuales del menu nuevo (mismo valor en bios/menu2/boot.s.in; el enganche nui_tbl del menu clasico ya no esta) */
+#include "menu2_blob.h"              /* lo genera bios/menu2/build.sh: bloque de arranque + imagen, MENU2_SECS */
+#endif
 #define TF1_INFO_SEC  0xFFFFFFFFU    /* bloque de informacion que leen los drivers de Nextor (DRV_INIT): ahora siempre "sin TF1" */
 enum { W_TF1_ST = 15, W_TF1_SECS = 16 };
 static XSdPs sd1;                    /* TF1 (SD0): solo perfiles (mxpf.c) */
@@ -100,6 +104,9 @@ extern void  pext_poll(void);                          /* perfiles_ext.c (31/10)
 extern void perfiles_aviso_revisa(void);               /* perfiles.c (8/11): clasifica la TF1 y avisa si es una tarjeta nueva */
 extern void  dual_init(void);                          /* dual.c (2/11): perfil Dual, la palabra de control de la maquina B a cero (en la DDR hay basura o restos) */
 extern void  dual_poll(void);                          /*   y una ROM que el menu manda a B (tecla D de Lanzar ROM) */
+extern void  midi_init(void);                          /* midi.c (16/11): MIDI interno, el MT-32 de Munt en el nucleo 1 (ROM en la TF2, /MT32/) */
+extern void  midi_poll(void);
+extern void  midi_pl_resembra(void);
 extern int   cfg_perfil_arranque(char id[9]);          /* qspi_cfg.c: el "perfil al arrancar" (1 = hay) */
 extern void  v99desk_init(void);
 extern void  v99desk_poll(void);                       /* rama beta: escritorio vivo (v99desk.c) */
@@ -110,6 +117,13 @@ extern void  esp_init(void);                          /* esp_link.c (25/09): el 
 extern int   tls_init(void);                          /* esp_tls.c (26/09): Mbed TLS para las conexiones https del "ESP32" */
 extern void  esp_poll(void);
 extern void  tape_init(void);                         /*   -> control de la cinta a 0 antes de MSX_RUN (basura/sesion anterior) */
+extern int   zx_activo(void);                         /* zx.c (14/11): perfil ZX Spectrum (MBOX+0xCC bit 4): sin Z80 del MSX no hay menu, ordenes 93h, config del menu ni ESP */
+extern int   perfil_no_msx(void);                     /* zx.c (16/11): lo mismo para el ZX y el CPC (MBOX+0xCC bits 4 y 5): el PL no es un MSX */
+extern void  zx_init(void);
+extern void  zx_poll(void);                           /*   controles de la FPGA (MBOX+0x2C alto), secuencia de carga de la cinta y F11 */
+extern int   cpc_activo(void);                        /* cpc.c (16/11): perfil Amstrad CPC 6128 (MBOX+0xCC bit 5): tampoco hay Z80 de MSX */
+extern void  cpc_init(void);
+extern void  cpc_poll(void);                          /*   controles de la FPGA, secuencias de teclado, discos .DSK en la DDR y su vuelta a la tarjeta */
 #include "ota.h"                                      /* 30/09: actualizacion por red (ranura B de la QSPI) */
 #include "profile.h"                                  /* 30/10: carga de un bitstream del PL por PCAP (prueba de los perfiles) */
 #include "mxpf.h"                                     /* 30/10: perfiles del PL en la microSD de TF1 (particion MXPF) */
@@ -262,6 +276,17 @@ static void sd_servir(u32 seq)
         if (cnt > FDD_MAX_SECS - (sec - FDD_LBA_BASE)) st = 2U;            /* se sale de la ventana */
         else if (op == 1U) st = (u32)fdd_read(sec - FDD_LBA_BASE, cnt, (u8 *)SDBUF);
         else               st = (u32)fdd_write(sec - FDD_LBA_BASE, cnt, (const u8 *)SDBUF);
+#ifdef MENU2_GRAFICO
+    } else if (op == 1U && sec >= MENU2_LBA && sec - MENU2_LBA < MENU2_SECS) {   /* Z1.4.10: el menu nuevo (bios/menu2), sectores virtuales de solo lectura */
+        if (cnt > MENU2_SECS - (sec - MENU2_LBA)) st = 2U;
+        else {
+            const unsigned char *o = menu2_blob + (sec - MENU2_LBA) * 512U;
+            volatile u8 *d = (volatile u8 *)SDBUF;
+            for (u32 i = 0; i < cnt * 512U; i++) d[i] = o[i];
+            dsb();
+            st = 0U;
+        }
+#endif
     } else if (op == 1U && cnt == 1U && sec == TF1_INFO_SEC) {   /* Nextor pregunta por el dispositivo 2: no hay (la TF1 es de los perfiles) */
         tf1_info_block();
         st = 0U;
@@ -349,6 +374,10 @@ void pl_resembra(void)
     {
         volatile u32 *vram = (volatile u32 *)0x10280000U;
         for (u32 i = 0; i < 0x40000U / 4U; i++) vram[i] = 0U;
+        /* Z1.4.18 (HRA! v0.99.11): los bancos 1-15 de la VRAM de 4 MB viven en 0x0D040000-0x0D3FFFFF
+         * (v9968_axi_backend.v, HI_BASE + offset; el banco 0 sigue en 0x10280000). Tambien a cero. */
+        volatile u32 *hi = (volatile u32 *)0x0D040000U;
+        for (u32 i = 0; i < 0x3C0000U / 4U; i++) hi[i] = 0U;
         dsb();
     }
     *(volatile u32 *)0x1FF0002CU = 0U;                    /* video: seq, sel y auto_off a cero (cfg_load pone fs43) */
@@ -358,8 +387,11 @@ void pl_resembra(void)
         usleep(5000);
     }
     tape_init();
+    zx_init();
+    cpc_init();
     v99desk_init();
     dual_init();                                          /* perfil Dual: B parada (el PL nuevo leeria una palabra vieja con la clave valida y arrancaria B) */
+    midi_pl_resembra();                                   /* MIDI interno: el control del PL y los anillos del PL nuevo (el nucleo 1 lo rehace), antes de soltar el MSX */
     usleep(3000);                                         /* que el buzon (ronda de ~1 ms) lo vea antes de soltar el MSX */
 }
 
@@ -400,6 +432,10 @@ int main(void)
     {
         volatile u32 *vram = (volatile u32 *)0x10280000U;
         for (u32 i = 0; i < 0x40000U / 4U; i++) vram[i] = 0U;
+        /* Z1.4.18 (HRA! v0.99.11): los bancos 1-15 de la VRAM de 4 MB viven en 0x0D040000-0x0D3FFFFF
+         * (v9968_axi_backend.v, HI_BASE + offset; el banco 0 sigue en 0x10280000). Tambien a cero. */
+        volatile u32 *hi = (volatile u32 *)0x0D040000U;
+        for (u32 i = 0; i < 0x3C0000U / 4U; i++) hi[i] = 0U;
         dsb();
     }
     {   /* config persistente (16/09): el bloque guardado en la QSPI va a MBOX+0x1C[28:8] con valid=1 y
@@ -414,8 +450,11 @@ int main(void)
         }
     }
     tape_init();                                          /* Z1.2: cinta parada y en sincronia con el PL antes de arrancar el MSX */
-    v99desk_init();                                       /* rama beta: el canal ARM -> V9990 a cero (en la DDR hay basura) */
+    zx_init();
+    cpc_init();
+    v99desk_init();                                     /* rama beta: el canal ARM -> V9990 a cero (en la DDR hay basura) */
     dual_init();                                          /* perfil Dual: la palabra de control de B a cero */
+    midi_init();                                          /* MIDI interno: busca las ROM en /MT32/, escribe el control del PL (antes de MSX_RUN) y lanza el nucleo 1 */
     usleep(3000);                                         /* que el buzon (ronda de ~1 ms) lo vea antes de soltar el MSX */
     ota_menu_version();                                   /* 11/11/2026: Ajustes dice la version de ota_info (Z1.4.9), no el FPGA_PATCH del PL. ANTES
                                                              del perfil de arranque, que suelta el MSX el solo */
@@ -423,7 +462,9 @@ int main(void)
          * carga por PCAP ANTES de soltar el MSX (+0,6 s al encender); perfil_cargar ya deja el PL sembrado y suelta el MSX. Si no se
          * puede (sin tarjeta, otra serie, no esta...) sigue el perfil 1; una marca en la DDR evita un bucle de reinicios. */
         char pid[9];
-        if (cfg_perfil_arranque(pid) && mxpf_arranque(pid)) log_str("perfil al arrancar cargado\n");
+        /* 14/11/2026: si el PL de este BOOT.bin ya es el perfil ZX (la imagen de prueba del Spectrum), el perfil al arrancar se salta:
+         * con la serie 0 de una imagen de desarrollo se cargaria cualquiera que hubiese en la TF1 y el Spectrum no llegaria a verse */
+        if (!perfil_no_msx() && cfg_perfil_arranque(pid) && mxpf_arranque(pid)) log_str("perfil al arrancar cargado\n");
     }
     *(volatile u32 *)0x1FF0001CU |= 1U;                   /* MSX_RUN: con BOOT.bin el MSX esperaba en reset (sin pisar la config) */
     dsb();
@@ -437,6 +478,7 @@ int main(void)
 
     for (;;) {
         u32 seq;
+        int nomsx = perfil_no_msx();                      /* perfil ZX Spectrum o Amstrad CPC: no hay Z80 de MSX; lo que lee el buzon del MSX (anillo 93h, toggle de config) o toca bits de MBOX+0x1C (ESP) se salta */
         if (!dual_disco_activo()) __asm__ volatile ("wfi" ::: "memory");   /* con la maquina B usando su disco (MSX-DOS) no se duerme: B no despierta al ARM, y el timer son 10 ms por sector */
         PTIM_ISR = 1U;                                    /* si fue el timer, limpiar su evento */
         box[W_N_LOOP] = ++n_loop;
@@ -444,16 +486,19 @@ int main(void)
         usb_host_poll();                                  /* TinyUSB: interrupciones por sondeo + tarea */
         usb_host_vigila();                                /* vigilante del EHCI: cada ~500 ms mira si el motor periodico avanza */
         osd_poll();                                       /* OSD: F12 / MBOX+0x30; refresco 1 s */
-        cfg_poll();                                       /* "guardar" del menu (MBOX+0x70 toggle) -> sector de la QSPI */
-        wg_poll();                                        /* WaveGame: ordenes del anillo Z80->ARM y relleno del anillo PCM */
+        if (!nomsx) cfg_poll();                            /* "guardar" del menu (MBOX+0x70 toggle) -> sector de la QSPI */
+        if (!nomsx) wg_poll();                             /* WaveGame: ordenes del anillo Z80->ARM y relleno del anillo PCM */
         pext_poll();                                      /* perfiles: lo que el menu ha pedido por el 93h (instalar un .MXP, perfil de una ROM) */
         dual_poll();                                      /* perfil Dual: una ROM que el menu manda a la maquina B */
+        midi_poll();                                      /* MIDI interno: vigila el nucleo 1 y le manda las ordenes pendientes */
         dual_disco_poll();                                /* perfil Dual: el disco de la maquina B (Nextor-B) por el buzon de la DDR; la TF2 es la misma que la de A */
         v99desk_poll();                                   /* rama beta: el panel del companion en el escritorio del V9990 */
+        zx_poll();                                        /* perfil ZX Spectrum: controles de la FPGA, secuencia de carga de la cinta (con otro perfil no hace nada) */
+        cpc_poll();                                       /* perfil Amstrad CPC: controles de la FPGA, secuencias de teclado, discos (con otro perfil no hace nada) */
         tape_poll();                                      /* cinta virtual: anillo de pulsos y teclas automaticas */
         fdd_poll();                                       /* disquetera USB / falsa: medio presente, capacidad, WP */
         net_poll();                                       /* Ethernet: RX/TX del GEM0, temporizadores de lwIP, enlace */
-        esp_poll();                                       /* "ESP32": bytes del MSX, respuestas, pendientes */
+        if (!nomsx) esp_poll();                            /* "ESP32": bytes del MSX, respuestas, pendientes */
         ota_poll();                                       /* actualizacion por red: descarga, grabacion, confirmacion */
         if (perfil_poll()) { last = 0U; mxpf_activo_otro(); }   /* prueba de perfiles: cargo otro bitstream por PCAP (de la DDR); el SDBOX vuelve a empezar en 0 */
         if (mxpf_poll()) last = 0U;                       /* ordenes por la zona (tools/perfiles.tcl): instalar, cargar, borrar... en la TF1 */

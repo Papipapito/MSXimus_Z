@@ -54,6 +54,12 @@ extern volatile u16 host_ring[V9_N];
 #define TEL_V9      (*(volatile u32 *)(MBOX + 0xC4U))           /* PL: {rd[31:16], ...} (dbg_mailbox_axi) */
 #endif
 #define PL_TR       (((TEL_V9 >> 2) & 1U) && !((TEL_V9 >> 8) & 1U))                       /* +0xC4 bit 2: el PL es el perfil TR (sin V9990, dbg_mailbox_axi.v): no hay a quien pintar */
+#ifdef V99_HOST
+#define PL_ZX       0
+#else
+extern int perfil_no_msx(void);                              /* zx.c: el PL es el perfil ZX Spectrum o el CPC (+0xCC bits 4 y 5): tampoco hay V9990 */
+#define PL_ZX       perfil_no_msx()
+#endif
 
 #define E_WR(p, d)   ((u16)((((p) & 15U) << 8) | ((d) & 0xFFU)))
 #define E_NOP        ((u16)0x4000U)
@@ -593,6 +599,7 @@ void v99desk_init(void)
 void v99desk_inicio(u8 lay, const char *nombre)              /* "V5" / "V7" + nombre del menu (wavegame.c) */
 {
     u32 i;
+    if (PL_ZX) { log_str("v99desk: perfil ZX Spectrum, sin V9990: nada que pintar\n"); return; }
     if (PL_TR) { log_str("v99desk: perfil TR, sin V9990: nada que pintar\n"); return; }   /* el menu pinta en el vacio y lanza la ROM; la tecla V/B es un Enter */
     V9_CTL = wr;                                              /* en = 0 con el mismo wr: el PL tira lo pendiente y rd = wr */
     DSB();

@@ -72,7 +72,7 @@ module v9990_fb #(
                                        // captura el primer frame ENTERO
     input  wire        cap_en,         // pixel visible que hay que guardar
     input  wire        cap_sol,        // primer pixel de la linea (junto con cap_en)
-    input  wire [8:0]  cap_line,       // linea nativa 0..239 (B5: 0..399; entrelazado: 2 x linea + campo, 0..479)
+    input  wire [8:0]  cap_line,       // linea nativa 0..239 (B5: 0..399; B6: 0..479; entrelazado: 2 x linea + campo, 0..479)
     input  wire [15:0] cap_rgb,        // {ys, r5, g5, b5}; ys = 1 transparente (V9991, 28/10/2026): va en el bit 15
                                        // de cada pixel de 16 bits en la DDR y en el bit 12 de la palabra de 18 del
                                        // anillo (el sitio de la replica del LSB de R, que el lector reconstruye)
@@ -168,6 +168,7 @@ module v9990_fb #(
             3'd2:    bursts_of = 6'd18;   // B3 568 px -> 284 -> 288
             3'd3:    bursts_of = 6'd24;   // B4 768 px -> 384
             3'd4:    bursts_of = 6'd20;   // B5 640 px -> 320 (29/10/2026)
+            3'd5:    bursts_of = 6'd20;   // B6 640 px -> 320 (28/11/2026)
             3'd6:    bursts_of = 6'd36;   // B7 1136 px -> 568 -> 576 (28/10/2026)
             default: bursts_of = 6'd9;    // B1 284 px -> 142 -> 144
         endcase
@@ -444,7 +445,7 @@ module v9990_fb #(
             end
             if (req_edge) begin
                 r_slot <= rd_slot; r_nb <= (BURSTS_FIXED != 6'd0) ? BURSTS_FIXED : bursts_of(rd_reso);
-                r_lines <= rd_reso[3] ? 9'd480 : (rd_reso[2:0] == 3'd4) ? 9'd400 : 9'd240;   // B5: 400 (29/10/2026)
+                r_lines <= (rd_reso[3] || rd_reso[2:0] == 3'd5) ? 9'd480 : (rd_reso[2:0] == 3'd4) ? 9'd400 : 9'd240;   // B5: 400 (29/10/2026), B6: 480 (28/11/2026)
                 ar_line <= 9'd0; ar_burst <= 6'd0; r_line <= 9'd0; r_burst <= 6'd0; r_x <= 11'd0; r_linew <= 15'd0;
                 r_active <= 1'b1;
                 r_disc <= r_out - {2'b00, r_last};      // lo aun en vuelo es del cuadro anterior

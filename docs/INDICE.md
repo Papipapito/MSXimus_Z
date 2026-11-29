@@ -2,7 +2,7 @@
 
 # Documentación del MSXimus Z
 
-La documentación del **MSXimus Z**, el MSX2+ en la placa OMDAZZ **ZYNQ MINI** (XC7Z020), al día con la versión **Z1.4.9**. Describe esta placa y solo esta placa: lo que se lee aquí es lo que hace la máquina que se tiene delante.
+La documentación del **MSXimus Z**, el MSX2+ en la placa OMDAZZ **ZYNQ MINI** (XC7Z020), al día con la versión **Z1.5.3**. Describe esta placa y solo esta placa: lo que se lee aquí es lo que hace la máquina que se tiene delante.
 
 Son dos documentos distintos y se pueden leer por separado:
 
@@ -17,8 +17,8 @@ Idioma: castellano en las dos partes. El README de la raíz está también en in
 
 | Carpeta | Para quién | Qué contiene |
 |---|---|---|
-| [`manual/`](manual/) | Quien tiene la placa y quiere usarla | La guía rápida y los doce capítulos del manual |
-| [`tecnica/`](tecnica/) | Quien quiere entender o modificar el core | Los quince capítulos de la referencia, con el changelog |
+| [`manual/`](manual/) | Quien tiene la placa y quiere usarla | La guía rápida y los quince capítulos del manual |
+| [`tecnica/`](tecnica/) | Quien quiere entender o modificar el core | Los dieciséis capítulos de la referencia, con el changelog |
 | `img/` | Material de apoyo | Capturas de la salida HDMI (escritorio, perfiles, demos del V9968), fotos del V9968 en marcha y capturas de geo3d |
 | `logo/` | Material de apoyo | El logo «MSXimus z»: los dos SVG, la imagen fuente de la pantalla de arranque, su vista previa y el binario de 16 KB que va dentro del pack de BIOS |
 | [`geo3d_integration_notes.md`](geo3d_integration_notes.md) | Quien integra geo3d en otro diseño | Notas en inglés de cómo entró geo3d en el MSXimus Z |
@@ -40,6 +40,8 @@ Idioma: castellano en las dos partes. El README de la raíz está también en in
 | 10 | [Problemas frecuentes](manual/10-problemas.md) | Por síntoma, con la causa probable y qué hacer, las herramientas de diagnóstico y cómo reportar un problema |
 | 11 | [Cinta virtual](manual/11-cinta.md) | Cargar TSX y CAS desde la SD y bajar cintas desde el menú |
 | 12 | [Actualizar por la red](manual/12-actualizar.md) | F12 → U, las cuatro variantes, las ranuras A y B y los errores que enseña la página |
+| 13 | [El perfil ZX Spectrum](manual/13-perfil-zx.md) | Un ZX Spectrum 48K / 128K en la placa (desde la Z1.4.11): instalarlo, entrar y volver al MSX, la página del panel F12, cargar cintas `.TAP` y `.TZX`, el teclado, el mando Kempston y los límites |
+| 14 | [El perfil Amstrad CPC](manual/14-perfil-cpc.md) | Un Amstrad CPC 6128 en la placa (con la Z1.4.12, **sin probar en placa**): la página del panel F12, discos `.DSK` en A: y B: con su vuelta a la tarjeta, cintas `.CDT`, el teclado, los mandos y los límites |
 
 ## Referencia técnica (`docs/tecnica/`)
 
@@ -60,6 +62,8 @@ Idioma: castellano en las dos partes. El README de la raíz está también en in
 | 13 | [El V9990 y geo3d](tecnica/13-v9990-geo3d.md) | El tiny9990, su VRAM, el puente al HDMI, y el coprocesador 3D de Alex Moncks |
 | 14 | [El perfil Dual](tecnica/14-perfil-dual.md) | Dos MSX a la vez (prueba de concepto, V9990 dentro y OPL4 fuera): la máquina B, su control por el buzón, su imagen como rectángulo del frame buffer del V9990, el reparto de la DDR y de los puertos AXI y los bancos |
 | 15 | [El perfil TR](tecnica/15-perfil-tr.md) | Los perfiles Turbo R y Turbo R V9990: el R800 y el Z80 con cambio en caliente, el regulador de velocidad del R800, la BIOS del turbo R, el PCM, el mapper de 2 MB, los puertos y el aviso al companion |
+| 16 | [El perfil ZX](tecnica/16-perfil-zx.md) | Un ZX Spectrum 48K / 128K en lugar del MSX (perfil instalable desde la Z1.4.11): la máquina y su ULA, el turbo de carga, el vídeo por la RAM de cuadro, el teclado, el buzón, las ROM, la construcción y los bancos |
+| 17 | [El perfil CPC](tecnica/17-perfil-cpc.md) | Un Amstrad CPC 6128 en lugar del MSX (**rama de trabajo, sin probar en placa**): el núcleo de Amstrad_MiSTer, los 16 MHz con habilitadores, la captura del vídeo anclada al sincronismo, el teclado, el buzón, la cinta `.CDT`, los discos (u765 y un maestro AXI sobre imágenes en la DDR), el companion (`cpc.c`), las ROM, la construcción y los bancos |
 
 ## Otros documentos del repositorio
 

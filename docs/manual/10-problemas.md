@@ -1,6 +1,6 @@
 # 10. Problemas frecuentes
 
-Por síntoma, qué mirar en el MSXimus Z (ZYNQ MINI, versión Z1.4.9). La causa probable va en primer lugar.
+Por síntoma, qué mirar en el MSXimus Z (ZYNQ MINI, versión Z1.5.3). La causa probable va en primer lugar.
 
 La placa tiene dos mundos y conviene saber en cuál está el problema: el **PS** (el ARM, que arranca desde la QSPI o desde la tarjeta de TF1 y hace de *companion*: tarjeta, USB, OSD, OLED, ajustes) y el **PL** (el MSX). Una regla rápida: si la OLED escribe y el panel de **F12** responde, el companion está vivo y el fallo está en el lado MSX; si ni la OLED ni F12 dan señales, el problema es de arranque del PS.
 
@@ -69,6 +69,27 @@ La microSD de **TF1** guarda los perfiles del sistema y el MSX no la ve ([capít
 | Sale «Sin perfiles» tras preparar | La tarjeta está lista pero vacía | Con red: **S** y **A** baja todos. Sin red: un `.MXP` desde el navegador del menú |
 | El menú, WaveGame o la cinta no ven nada de TF1 | Esas funciones leen solo TF2 | Es lo esperado |
 
+## El perfil ZX Spectrum
+
+Con el perfil ZX Spectrum cargado la placa es un Spectrum y no hay menú del MSX ([capítulo 13](13-perfil-zx.md)).
+
+| Síntoma | Causa probable | Qué hacer |
+|---|---|---|
+| El perfil no sale en la lista de F12 → P → S | En las páginas de perfiles se llama *Spectrum*. Si tampoco está con ese nombre, la vista está buscando en el canal *Beta* y el perfil se publica en el *Oficial*, o la búsqueda no ha terminado | En la vista del servidor, **B** cambia de canal y **U** busca otra vez |
+| En el servidor sale, pero no se baja: *Instala antes la versión nueva del sistema* | Los perfiles son de una versión que aún no está instalada | Instalar la versión (**F12 → U**, **I**, **R**) y volver a **P → S** |
+| F12 abre una página con una lista de ficheros en vez de la de información | Corre el perfil ZX Spectrum: esa es su página | **I** pasa a la de información; para volver al MSX, **I**, **P**, *Normal* e **Intro** dos veces |
+| No sé volver al MSX | El MSX es el perfil *Normal* | **F12**, **I**, **P**, **↑** hasta *Normal*, **Intro** e **Intro**. O apagar y encender (si el ZX no está marcado como perfil al encender) |
+| La placa arranca en el Spectrum y no hay teclado USB | El Spectrum está puesto como perfil al encender, y el panel solo se abre con **F12** del teclado (los mandos no lo abren; K2 solo reinicia el Spectrum) | Apagar, quitar la microSD de TF1 y encender: arranca el Normal. Con teclado: **F12**, **I**, **P**, **↑** hasta *Normal* y **A** quita el perfil al encender |
+| Al bajar el perfil: *No queda hueco: borra un perfil* | La tarjeta de TF1 guarda seis perfiles y no tiene ningún hueco libre para uno **nuevo** (desde la Z1.4.12, si los perfiles que llenan la tarjeta son de una versión anterior del sistema, bajar uno libera solo uno de ellos: primero el del mismo nombre, si no el más viejo, y lo dice: *Se liberó X para hacer sitio*). Actualizar uno que ya está no necesita hueco, salvo el que corre ahora | En la vista de la tarjeta (**S**), **↑ ↓** hasta uno que no uses, **D** e **Intro**; después **S** y bajar otra vez ([capítulo 12, §9.1](12-actualizar.md)). Para actualizar el que corre, carga antes otro |
+| Cada vez arranca en 48K | La máquina, el turbo, el tipo de cinta y la imagen no se guardan | **M** antes de cargar la cinta (o **M** y **R**) para el 128K |
+| En una carpeta con muchas cintas faltan ficheros: *Hay más de 300 entradas* | El navegador solo enseña las 300 primeras entradas de cada carpeta | Repartir las cintas en subcarpetas |
+| La tecla **V** de la página de información no hace nada | Con este perfil no actúa: es un ajuste del V9968 del MSX | La imagen del Spectrum se cambia con **A** en su página |
+| La lista sale vacía: *(sin carpetas ni .TAP/.TZX)* | El navegador solo enseña carpetas y ficheros `.TAP` / `.TZX` de la primera partición FAT16 o FAT32 de TF2 | Copiar las cintas a esa partición |
+| La cinta se queda en *esperando* | El Spectrum no la está leyendo: la orden de carga no ha entrado, o el programa no ha pedido la cinta | **R** en la página, cerrar el panel, escribir la orden a mano y **F11** |
+| Una cinta no carga | El cargador no aguanta el turbo, o la máquina no lo reconoce como lectura de cinta | Probar con **T** (sin turbo) y con **C** (cinta continua); probar en la otra máquina (**M**) |
+| El teclado no escribe justo al cerrar el panel | Es lo esperado: no llega al Spectrum hasta que se sueltan todas las teclas | Soltar las teclas |
+| Los efectos de borde o de multicolor salen movidos | No hay contención de la ULA | Es un límite conocido |
+
 ## ROMs
 
 | Síntoma | Causa probable | Qué hacer |
@@ -97,7 +118,7 @@ Para ver qué hace el companion con la música: `tools/wg.tcl status` (estado, a
 | El televisor no muestra imagen | Receptor que no acepta 720p60 con audio embebido | Probar otro cable o entrada; es una señal estándar |
 | Un juego a 50 Hz se ve con la geometría rara | En el V9968 el modo 50 Hz es el menos probado: su geometría no está medida | Anotar cuál y reportarlo |
 | La imagen se va a negro uno o dos segundos al cambiar entre V9968 y V9990 | Las dos señales 720p no van en fase y el monitor se reengancha | Es normal; no pulsar Pausa en ráfaga ([capítulo 09](09-video.md)) |
-| Un programa de V9990 no pasa la HDMI al V9990 | El automático salta con todos los modos salvo B6, y Pausa lo desarma hasta el siguiente reset | Pausa para conmutar a mano; o reset del MSX para rearmarlo |
+| Un programa de V9990 no pasa la HDMI al V9990 | Pausa desarma el automático hasta el siguiente reset | Pausa para conmutar a mano; o reset del MSX para rearmarlo |
 | El V9990 tiene una franja negra arriba y abajo | El borde del propio chip en 212 líneas | Es normal, no se recorta |
 | Sin MoonSound, o instrumentos que faltan | La tabla de ondas YRW801 no está en la DDR: el `BOOT.bin` se montó sin `yrw801.rom`, o en un arranque por JTAG no se pasó `WAVE_ROM=` a `boot.tcl` | Regenerar el `BOOT.bin` con `make_boot.sh` (la carga en 0x0F000000). El companion suma los 2 MB al arrancar: el panel F12 (fila *OPL4*) dice `YRW801 OK` o `YRW801 no válida`, y la OLED sustituye la fila del VDP por `YRW801 NO VALIDA`. Con el `BOOT.bin` publicado esto no pasa |
 | El FM del MoonSound suena más bajo o más alto de lo esperado respecto al wave | Los registros F8h y F9h del OPL4 (volumen del FM y del wave) | `MTVOL.COM` los fija; el nivel frente a los demás chips, en el Mezclador de audio ([capítulo 08](08-audio.md)) |
@@ -170,7 +191,7 @@ Se hace desde **F12** y luego **U** (explicada en el [capítulo 12](12-actualiza
 | "Datos de versión no válidos" / "Respuesta no válida" | El manifiesto o la respuesta del servidor no tienen el formato esperado | **U** otra vez; si persiste, avisar |
 | "Error al grabar la QSPI" | Falló la grabación o la relectura de la ranura B | **U** y **I** de nuevo. La ranura A (de fábrica) no se toca nunca |
 | "SW1 en QSPI y apaga" al pulsar **R** | La placa arrancó desde tarjeta o por JTAG: no hay BootROM de QSPI que cargue la B | SW1 en QSPI (ON-OFF) y quitar y dar la corriente |
-| Instalada, pero tras reiniciar vuelve la versión de antes | La ranura B nueva no llegó a confirmarse: se confirma cuando el MSX lee la tarjeta (o tras 20 s de Z80 vivo si no hay), y se prueba como mucho tres veces | Mirar *Instalada* en la página (`ranura A · de fábrica` o `ranura B · actualización`; `a prueba` si aún no está confirmada). **R** la prueba otra vez |
+| Instalada, pero tras reiniciar vuelve la versión de antes | La ranura B nueva no llegó a confirmarse: se confirma cuando el MSX lee la tarjeta (o tras 20 s de Z80 vivo si no hay; con el perfil ZX Spectrum, tras 20 s de Spectrum en marcha con el panel cerrado), y se prueba como mucho tres veces | Mirar *Instalada* en la página (`ranura A · de fábrica` o `ranura B · actualización`; `a prueba` si aún no está confirmada). **R** la prueba otra vez |
 | Quiero volver a la versión de fábrica (**ranura A**) | | En la página de la actualización, **F** dos veces borra el registro de la B ("F otra vez: a la de fábrica") y **R** reinicia en la A. También se vuelve a la A al apagar y encender si la B no se ha confirmado |
 | "Sin su NEXTOR.SYS en la SD no arrancará MSX-DOS" | Se ha elegido en la página otro Nextor (2.1.4 o 3) u otro idioma | Cambiar de Nextor exige el `NEXTOR.SYS` correspondiente en la tarjeta (MSX SD Maker lo prepara, [capítulo 03](03-tarjeta-sd.md)) |
 
@@ -192,7 +213,7 @@ Desde el MSX, sin PC:
 
 - **Tecla T en el arranque o en el navegador**: el menú de pruebas. Dice la versión del core, el tipo de tarjeta, los bytes de configuración de los puertos 41h/42h/46h, y mide la velocidad de la tarjeta por sus cuatro rutas, el sonido del PSG y del OPLL, el Game Master 2 y el VDP.
 - **Tecla H**: la ayuda del navegador.
-- **Ajustes**: muestra la versión del sistema (Z1.4.9), la misma que la cabecera del panel F12.
+- **Ajustes**: muestra la versión del sistema (con la Z1.5.3, «Z1.5.3»; con un tercer número 0, como la Z1.5.0, no se pinta el «.0»); la cabecera del panel F12 dice la versión entera.
 - **F12**: el panel del companion, sobre la imagen del MSX: versión, temperatura del chip y máxima, tensiones internas, tiempo encendida, tarjeta de TF2 (MB y errores), USB (dispositivos y tipos), velocidad del Z80, SCREEN actual, chip de vídeo en la HDMI, estado de la YRW801 y la IP del cable o de la WiFi ([capítulo 09](09-video.md)); en los perfiles Turbo R dice además qué CPU manda (R800 o Z80). Congela el Z80 mientras está abierto y se ve también con el V9990 en pantalla. Con **U** pasa a la página de la actualización y con **P** a la de perfiles.
 - **La OLED de la placa** (J4): lo esencial en ocho líneas, sin parar nada y también con el HDMI en el V9990: versión, temperatura, MB de la tarjeta, contadores USB (t/r/m), IP, chip de vídeo (o `YRW801 NO VALIDA`), tiempo encendido y CPU a 3,58 o 5,37 MHz.
 - **Los LEDs del PL**: el conectado a W13 parpadea lento a 3,58 MHz y rápido con el turbo (es el "estoy vivo" del core); el de V12 se enciende con la actividad de la tarjeta. Los otros dos siguen los disparos del mando 1.

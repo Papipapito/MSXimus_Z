@@ -10,7 +10,7 @@ Este repositorio (el **MSXimus Z**) es una **obra derivada** de:
 
 Al ser derivado de código GPLv3, **este proyecto es GPLv3** y conserva los avisos de copyright y atribución de todo el código heredado. Al distribuir el bitstream o el código habrá que acompañar el fuente correspondiente. Condición heredada del V9968 de HRA!: el proyecto se puede publicar gratis y redistribuir con sus avisos, pero **no vender**.
 
-El código de terceros que se descarga al compilar (TinyUSB, Mbed TLS, minimp3) **no se versiona**: `fpga/zynq/arm/get_tinyusb.sh`, `get_mbedtls.sh` y `get_minimp3.sh` lo traen en la versión fijada.
+El código de terceros que se descarga al compilar (TinyUSB, Mbed TLS, minimp3) **no se versiona** (Munt, el emulador del MIDI interno, sí: está en `fpga/zynq/arm/core1/mt32emu/`, con su licencia): `fpga/zynq/arm/get_tinyusb.sh`, `get_mbedtls.sh` y `get_minimp3.sh` lo traen en la versión fijada.
 
 ## Vídeo
 
@@ -56,6 +56,24 @@ El código de terceros que se descarga al compilar (TinyUSB, Mbed TLS, minimp3) 
 | Traductor de teclas USB a matriz MSX | Propio (`usb_keyboard_msx.vhd`; no consta en ningún otro repositorio) | GPLv3 del proyecto | `fpga/src/usb/` |
 | UART RS-232 (`uart_fixed`) | fpga4fun.com / KNJN LLC, 2003-2016 | Ver cabecera | `fpga/src/iosys/uart_fixed.v` |
 
+## Perfil ZX Spectrum
+
+| Componente | Origen | Licencia | Notas |
+|---|---|---|---|
+| ROM del ZX Spectrum 48K y 128K | Amstrad (las ROM originales de Sinclair) | Con copyright de Amstrad. **Amstrad ha dado permiso para redistribuir las ROM del ZX Spectrum, de las que conserva el copyright** | No están en el repositorio (`fpga/zx/rom/`, ignorada por git): van dentro del bitstream del perfil ZX y de su `.mxp`. La nota de Amstrad acompaña al perfil en el manual (capítulo 13), en los README y en `docs/tecnica/16-perfil-zx.md` |
+| La máquina (`zx_spectrum.v`, `zx_video.v`, `top_zynq_zx.v`) | Escrita para este proyecto (14/11/2026) | **GPLv3** (como el repositorio) | `fpga/zx/` y `fpga/zynq/top_zynq_zx.v`. Usa el Z80 (`fpga/G80A/`) y el PSG YM2149 (`fpga/PSG_YM2149/`) de las tablas de arriba |
+
+## Perfil Amstrad CPC (rama de trabajo, sin publicar)
+
+| Componente | Origen | Licencia | Notas |
+|---|---|---|---|
+| Núcleo del CPC 6128: placa base, Gate Array (GA40010), CRTC (UM6845R), PPI (i8255), MMU | [MiSTer-devel/Amstrad_MiSTer](https://github.com/MiSTer-devel/Amstrad_MiSTer), commit `6c2c39b` (Release 20260603). Sorgelig (2018) y Gyorgy Szombathelyi «gyurco» (Gate Array, 2020), sobre CoreAmstrad de Renaud Hélias | **GPL v2 o posterior** (UM6845R, i8255 y el Gate Array); la placa base y la MMU llevan la cabecera de CoreAmstrad, sin texto de licencia | `fpga/cpc/mister/`. Copia sin cambios salvo `Amstrad_motherboard.v` (sin `hid.sv` ni `crt_filter.v`, ver abajo) y `rslatch.v`; el detalle, fichero a fichero, en `fpga/cpc/mister/ORIGEN.txt` |
+| AY-3-8912 (`YM2149.sv`) | MikeJ (2005) y Sorgelig (2016-2018), del mismo repositorio | Tipo **BSD** (cabecera) | `fpga/cpc/mister/YM2149.sv`. El perfil ZX usa el YM2149 VHDL de la casa; los nombres chocan, así que cada perfil lleva el suyo |
+| Z80 (`T80pa` y el T80 que lo acompaña) | Daniel Wallner (2001-2002, opencores), MikeJ y Sorgelig (versión 351, `T80pa` con carga de registros para `.SNA`), del mismo repositorio | Tipo **BSD** (cabecera) | `fpga/cpc/mister/T80/`. No es el `G80A` de las tablas de arriba (nombres de entidad en conflicto): el perfil CPC lleva el suyo |
+| Tabla de 27 colores del Gate Array | `color_mix.sv` del mismo repositorio (Sorgelig, GPL v2+), medida por grimware.org | GPL v2 o posterior | Copiada a `fpga/cpc/cpc_video.v` (valores de 8 bits recortados a 6) y a `fpga/cpc/tools/frame2png.py` |
+| ROM del CPC 6128 (OS, BASIC 1.1 y AMSDOS) | Amstrad (Locomotive BASIC, de Locomotive Software) | Con copyright de Amstrad y de Locomotive Software. **La redistribución dentro de un bitstream o un `.mxp` no está aclarada** (sí lo está la del Spectrum, arriba): hay que resolverlo antes de publicar el perfil | No están en el repositorio (`fpga/cpc/rom/`, ignorada por git): salen del `boot.rom` del core con `fpga/cpc/tools/rom2hex.py` |
+| La máquina y el vídeo (`cpc_machine.v`, `cpc_video.v`, `top_zynq_cpc.v`) | Escritos para este proyecto (15/11/2026) | **GPLv3** (como el repositorio) | `fpga/cpc/` y `fpga/zynq/top_zynq_cpc.v` |
+
 ## Companion del procesador (ARM)
 
 | Componente | Origen | Licencia | Notas |
@@ -66,7 +84,10 @@ El código de terceros que se descarga al compilar (TinyUSB, Mbed TLS, minimp3) 
 | Mbed TLS 3.6.7 | Mbed TLS (Trusted Firmware), tarball de la release `mbedtls-3.6.7` | **Apache-2.0** o **GPL-2.0-or-later** a elegir (`arm/mbedtls/LICENSE`) | Se baja con `get_mbedtls.sh` en `fpga/zynq/arm/mbedtls/` (no versionado). Configuración propia: `companion/bsp/msximus_mbedtls_config.h` |
 | minimp3 | lieff, [lieff/minimp3](https://github.com/lieff/minimp3), commit `ea99364` | **CC0** (dominio público) | Se clona con `get_minimp3.sh` en `fpga/zynq/arm/minimp3/` (no versionado); lo usa `companion/mp3.c` |
 | Descompresor zlib (`inflate.c`) | Código propio (30/10/2026), sin fuentes de terceros. El esquema de decodificación (cuentas de códigos por longitud y símbolos ordenados) es el canónico de la RFC 1951, el mismo de `puff.c` (Mark Adler) y de `tinf` (Jørgen Ibsen), ambos con licencia zlib; no se ha copiado nada de ellos | **GPLv3** (como el repositorio) | `fpga/zynq/arm/companion/inflate.c`; lo usa `mxpf.c` para los perfiles de la TF1. Probado contra zlib de Python (`tests/mxpf_host/run_host_inflate.sh`) |
-| Drivers del procesador (SD, QSPI, GEM, GIC) | Xilinx, `embeddedsw` de Vivado 2019.2: `sdps_v3_8`, `qspips_v3_6`, `emacps_v3_10`, `scugic_v4_1` | Según la cabecera de cada fichero (Xilinx) | No se versionan: `companion/build.sh` los compila desde la instalación de Vivado. Los ficheros de `companion/bsp/` los escribimos nosotros; `ps7_init` lo genera Vivado |
+| mt32emu (Munt) 2.8.4 | Dean Beeler, Jerome Fisher, Sergey V. Mikayev y colaboradores, [munt/munt](https://github.com/munt/munt) (`mt32emu/src`), commit `f5b968c` (versión 2.8.4) | **LGPL-2.1-or-later** (`fpga/zynq/arm/core1/mt32emu/COPYING.LESSER.txt`; compatible con la GPLv3 del repositorio) | **Sí se versiona** (`fpga/zynq/arm/core1/mt32emu/`, sin tocar una línea de Munt; `ORIGEN.txt` lista qué se ha copiado). Emulador del Roland MT-32 / CM-32L del MIDI interno: corre en el núcleo 1 del procesador (`fpga/zynq/arm/core1/`, [capítulo 12](docs/tecnica/12-companion.md), apartado 5.11). Sin cambios salvo un `config.h` hecho a mano. **Las ROM de Roland (control y PCM) no se incluyen ni se incluirán**: las pone el usuario en la TF2, carpeta `/MT32/`. Munt no está avalado por Roland |
+| TinySoundFont (tsf.h) | Bernhard Schelling (basado en SFZero, Steve Folta), [schellingb/TinySoundFont](https://github.com/schellingb/TinySoundFont), commit `a3621a1` (16/11/2026) | **MIT** (`fpga/zynq/arm/core1/tsf/LICENSE`) | **Sí se versiona** (`fpga/zynq/arm/core1/tsf/tsf.h`, con tres cambios marcados `TSF_PCM16` / `TSF_STEAL_OLDEST` y la lectura en sitio del .sf2; `ORIGEN.txt` los lista). Motor General MIDI del núcleo 1 (MIDI 2): toca un SoundFont `.sf2` que pone el usuario en la TF2 (el SoundFont no va en el repositorio) |
+| Tabla de instrumentos de la YRW801 (`opl4_tab.h`) | Clemens Ladisch, `sound/drivers/opl4/yrw801.c` del kernel de Linux (2003) | **BSD de 2 cláusulas o GPL-2.0-o-posterior** (el aviso se conserva en la cabecera del fichero) | **Sí se versiona** el resultado generado (`fpga/zynq/arm/core1/opl4_tab.h`, `tools/gen_opl4_tab.py`; el `.c` original no está en el repositorio). Motor OPL4 del núcleo 1: programa GM -> ondas de la YRW801 |
+| Drivers del procesador (SD, QSPI, GEM, GIC) | Xilinx, `embeddedsw` de Vivado 2019.2: `sdps_v3_8`, `qspips_v3_6`, `emacps_v3_10`, `scugic_v4_1` | Según la cabecera de cada fichero (Xilinx) | No se versionan: `companion/build.sh` los compila desde la instalación de Vivado. Los ficheros de `companion/bsp/` y el FSBL propio (`arm/fsbl/`) los escribimos nosotros; `ps7_init` lo genera Vivado |
 | FSBL (`arm/fsbl/`) | Xilinx, `zynq_fsbl` de Vivado 2019.2 (© 2012-2014 Xilinx, Inc.) | **MIT** (aviso en la cabecera de cada fichero) | Un solo cambio nuestro, en `fsbl_hooks.c`: la ranura B de la actualización por red (30/09/2026). El `fsbl.elf` de la carpeta se compila con `fsbl/build.sh` |
 
 ## Firmware del ESP32

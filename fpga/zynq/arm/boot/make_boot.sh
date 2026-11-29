@@ -27,7 +27,7 @@ cd "$(dirname "$0")"
 PRIV=${MSXIMUS_BIOS_PRIV:-../../../../../bios-msxnano-msximus}
 PACK=${1:-$PRIV/packs/zynq/msximus/nextor-2.1.4/pack_bios_msximus.bin}   # nextor-3.0.0/ para Nextor 3
 WAVE=${2:-$PRIV/packs/zynq/roms/yrw801.rom}                             # la tabla de ondas del OPL4 (2 MB)
-BIT=../../msximus_zynq.bit
+BIT=${BIT:-../../msximus_zynq.bit}                                      # perfil ZX: BIT=../../msximus_zynq_zx.bit
 for f in ../fsbl/fsbl.elf ../companion/companion.elf "$BIT" "$PACK" "$WAVE"; do
     [ -f "$f" ] || { echo "ERROR: falta $f"; exit 1; }
 done

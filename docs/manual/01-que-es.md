@@ -4,7 +4,7 @@ Un **MSX2+ completo dentro de una FPGA**, en la placa OMDAZZ ZYNQ MINI. No neces
 
 MSXimus Z es la **línea Zynq del MSXimus**, el MSX2+ con V9968 que nació en la Tang Console 60K. El MSXimus, a su vez, es el hermano mayor del [MSXnano](https://github.com/Papipapito/MSXnano): la misma línea de core (goauld, luego MSXnano), portada a una placa con más recursos y ampliada con lo que en la pequeña no cabía. Nano era el pequeño; Maximus el grande; la Z es el mismo grande en un chip con procesador.
 
-La versión vigente es la **Z1.4.9**: la de la release de GitHub y la que ofrece la actualización por red. Este manual describe solo esta placa. El repositorio contiene el core (`fpga/`) y el programa del procesador (`fpga/zynq/arm/`); el menú de arranque y los packs de BIOS no se publican, y el firmware del ESP32 vive en su propio repositorio, [`Papipapito/ESP32-for-FPGA`](https://github.com/Papipapito/ESP32-for-FPGA) (rama `c6`).
+La versión vigente es la **Z1.5.3** (29/11/2026): la de la release de GitHub y la de la actualización por red, en los canales oficial y beta. Reúne las betas Z1.4.12 a Z1.5.3. Este manual describe solo esta placa. El repositorio contiene el core (`fpga/`) y el programa del procesador (`fpga/zynq/arm/`); el menú de arranque y los packs de BIOS no se publican, y el firmware del ESP32 vive en su propio repositorio, [`Papipapito/ESP32-for-FPGA`](https://github.com/Papipapito/ESP32-for-FPGA) (rama `c6`).
 
 ## La placa: dos mitades
 
@@ -34,8 +34,8 @@ Las dos mitades se hablan por buzones en la DDR3. La memoria del MSX también vi
 | **Ajustes** | Se guardan en la QSPI de la placa con "Save & Restart" y sobreviven al apagado: slot 1 (nada, segundo SCC o Game Master 2), scanlines, estéreo, turbo al arrancar, menú al arrancar y los niveles del mezclador. Manteniendo **S** durante el logo se entra en Ajustes aunque el menú esté apagado |
 | **Arranque** | Autónomo, sin PC: desde la QSPI o desde una microSD en la ranura **TF1** con el `BOOT.bin` en la raíz |
 | **Panel** | Con **F12**, un panel en color sobre la imagen con la temperatura del chip, las tensiones, la tarjeta, los dispositivos USB, el Z80 y el turbo, el modo de pantalla, el VDP activo y la red; el MSX queda congelado mientras está abierto. Y la **OLED** de la placa como pantallita de estado permanente: versión, temperatura, tarjeta, dispositivos USB, IP, VDP activo, tiempo encendido y velocidad de la CPU |
-| **Perfiles** | Otros sistemas para la placa, guardados en la microSD de **TF1** y bajados desde ella (F12 → P → S): **Música** (YM2151 y SN76489), **Dual** (dos MSX2+ a la vez), **Turbo R** (R800 y Z80, PCM, OPL4 y 2 MB de mapper) y **Turbo R V9990**. El de siempre se llama *Normal* ([capítulo 04](04-menu.md)) |
-| **Extras** | Logo de arranque, un menú de pruebas para diagnosticar (tecla **T**) y la versión del sistema en Ajustes («Z1.4.9»), la misma de la cabecera del panel F12 y de la OLED |
+| **Perfiles** | Otros sistemas para la placa, guardados en la microSD de **TF1** y bajados desde ella (F12 → P → S): **Música** (YM2151 y SN76489), **Dual** (dos MSX2+ a la vez), **Turbo R** (R800 y Z80, PCM, OPL4 y 2 MB de mapper), **Turbo R V9990**, desde la Z1.4.11, **ZX Spectrum**, un Spectrum 48K / 128K que carga cintas `.TAP` y `.TZX` ([capítulo 13](13-perfil-zx.md)) y, desde la Z1.4.12, **Amstrad CPC 6128** ([capítulo 14](14-perfil-cpc.md)). El de siempre se llama *Normal* ([capítulo 04](04-menu.md)) |
+| **Extras** | Logo de arranque, un menú de pruebas para diagnosticar (tecla **T**) y la versión del sistema en Ajustes, en la cabecera del panel F12 y en la OLED («Z1.5.3») |
 
 El menú de arranque es el del MSXimus, de 32 KB en ROM: RETURN lanza, ESC arranca el MSX en DOS, **S** son los Ajustes, **W** la WiFi, **F** File-Hunter, **H** la ayuda. El [capítulo 04](04-menu.md) lo recorre tecla a tecla.
 
@@ -68,4 +68,4 @@ Se recomienda un disipador sobre el chip: con él trabaja a unos 55 °C y sin é
 
 ## Cómo seguir
 
-El [capítulo 02](02-instalacion.md) explica qué grabar y dónde. El [03](03-tarjeta-sd.md), cómo preparar la tarjeta. El [04](04-menu.md), el menú tecla a tecla. Los siguientes van tema por tema: ROMs, discos, red, audio, vídeo, problemas, cinta y actualizaciones por red ([12](12-actualizar.md)). Quien quiera saber cómo está hecho por dentro tiene la [referencia técnica](../INDICE.md#referencia-técnica-docstecnica).
+El [capítulo 02](02-instalacion.md) explica qué grabar y dónde. El [03](03-tarjeta-sd.md), cómo preparar la tarjeta. El [04](04-menu.md), el menú tecla a tecla. Los siguientes van tema por tema: ROMs, discos, red, audio, vídeo, problemas, cinta, actualizaciones por red ([12](12-actualizar.md)) y el perfil ZX Spectrum ([13](13-perfil-zx.md)). Quien quiera saber cómo está hecho por dentro tiene la [referencia técnica](../INDICE.md#referencia-técnica-docstecnica).

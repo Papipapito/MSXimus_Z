@@ -142,8 +142,12 @@ module T9990_COLOR_DECODE (
         //
         // その他の画面モード
         //
+        // MSXimus Z 29/11/2026: sin color directo (paleta a 2/4 bpp, P1, P2) la salida va "transparente"
+        // (bit 15 = 1) y el selector usa la paleta. Antes se quedaba el ultimo color de un modo BD16/BD8/YJK
+        // con el bit 15 a 0: los puntos de color 0 (y los que el PRI retrasado marca) salian con ese color
+        // viejo (naranja/rojo/blanco en placa segun el modo anterior) y el texto fino se comia a trozos.
         else begin
-            OUT <= OUT;
+            if(DCLK_EN) OUT <= 16'b1_00000_00000_00000;
         end
     end
 endmodule

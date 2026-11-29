@@ -10,9 +10,9 @@
 //   el UMA de tnCart (10,74 MHz repartidos entre dos clientes), en la fase +2
 //   del enable de 21 M (t9990_clock.sv sincroniza el DCLK con la coincidencia
 //   "enable retrasado 2 ciclos && MEM_REQ").
-//   CLK_25M_EN = enable fraccionario de 25,175 MHz (solo para que el core siga vivo en
-//   B6 con C25M = R#7 bit 6): el puente no captura 640x480. B5 (640x400, HSCN con C25M = 0)
-//   va con el maestro de 21 MHz y SI se captura (29/10/2026, V9991 paso 5).
+//   CLK_25M_EN = enable fraccionario de 25,175 MHz. Desde el 28/11/2026 el core no lo usa:
+//   B6 (640x480, HSCN con C25M = R#7 bit 6) va con el maestro de 21 MHz como B5 (29/10/2026)
+//   y B7, con el cuadro ajustado a 60 Hz (t9990_timing.sv), y el puente lo captura.
 // STALL: cuando la cache de VRAM falla, `stall` congela los tres enables y sus
 // contadores de fase (el core entero se para y reanuda con la misma relacion de
 // fase); el puerto CPU y el blitter, que van a CLK, esperan solos por el ACK
@@ -121,9 +121,8 @@ module v9990_zynq #(
     wire ram_req  = !stall && (c16 == 4'd2);
     assign dbg_stalled = stall;
     // CLK_25M_EN (modo VGA B6, R#7 bit 6 C25M con HSCN): 25,175 MHz como enable fraccionario
-    // sobre los 85,909 MHz (25175/85909, jitter de un ciclo). Solo para que el core no se
-    // pare si un programa activa C25M: el puente no captura 640x480 (pendiente). B5 (HSCN sin
-    // C25M) usa el maestro de 21 MHz, como B7, y se captura (29/10/2026).
+    // sobre los 85,909 MHz (25175/85909, jitter de un ciclo). 28/11/2026: ya no lo usa el core
+    // (B6 va con el maestro de 21 MHz, t9990_clock.sv); se queda conectado por si vuelve a hacer falta.
     reg  [16:0] c25_acc = 17'd0;
     wire [17:0] c25_sum  = {1'b0, c25_acc} + 18'd25175;
     wire        c25_wrap = (c25_sum >= 18'd85909);

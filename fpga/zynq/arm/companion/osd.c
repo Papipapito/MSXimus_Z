@@ -23,8 +23,17 @@
 #include "yrw801.h"
 #include "tr_bios.h"
 #include "s3.h"
-extern int  cfg_video43(void);                       /* qspi_cfg.c (rama beta) */
+#include "zx.h"
+#include "midi.h"
+#include "cpc.h"
+#include "cinta_caras.h"
+extern int  cfg_video43(void);                      /* qspi_cfg.c (rama beta) */
 extern void cfg_video43_cambia(void);
+extern int  cfg_50hz(void);                          /* qspi_cfg.c (22/11): las cintas a 50 Hz */
+extern void cfg_50hz_cambia(void);
+extern int  cfg_raton_vel(void);                     /* qspi_cfg.c (22/11): la velocidad del raton (rueda) */
+#include "raton.h"
+extern int  cfg_midi_vol(void);                      /* qspi_cfg.c (16/11): volumen del MIDI guardado */
 
 #define REG(a)          (*(volatile u32 *)(a))
 #define MBOX            0x1FF00000u
@@ -146,7 +155,10 @@ static u32 xadc_mv(u16 code)      { return (u32)((u64)code * 3000u / 65536u); }
  * Se dibujan en memoria (osd_info.c, ota.c con osd_dib.c) y se mandan al iosys solo las filas que han cambiado:
  * por fila, cursor al principio y tramos {orden 0x10 atributo, orden 5 texto}. Al encender el OSD se manda todo
  * (la BRAM del textdisp nace con el texto de demostracion del bitstream y hay que taparlo). */
-enum { PAG_INFO = 0, PAG_OTA, PAG_PERF, PAG_DUAL };
+enum { PAG_INFO = 0, PAG_OTA, PAG_PERF, PAG_DUAL, PAG_ZX, PAG_CPC, PAG_MIDI, PAG_CINTA };   /* PAG_CINTA (22/11/2026): las caras de la cinta del MSX, cinta_caras.c */   /* PAG_MIDI (17/11/2026, MIDI 2): entrada, sonido y volumen del MIDI, midi_pag.c */
+extern void midi_pagina(osd_pag p);
+extern void midi_pag_abre(void);
+extern void midi_pag_tecla(u8 u);   /* PAG_ZX (14/11/2026, perfil ZX Spectrum): el navegador de cintas, zx.c */
 static int pagina;
 static osd_celda pag[OSD_FILAS][OSD_COLS], env[OSD_FILAS][OSD_COLS];
 static int env_ok;
@@ -188,6 +200,10 @@ static void osd_render(void)
     if (pagina == PAG_OTA) ota_pagina(pag);
     else if (pagina == PAG_PERF) perfiles_pagina(pag);
     else if (pagina == PAG_DUAL) dual_pagina(pag);                 /* perfil Dual (2/11): la maquina B */
+    else if (pagina == PAG_ZX) zx_pagina(pag);                     /* perfil ZX Spectrum (14/11): la cinta */
+    else if (pagina == PAG_CPC) cpc_pagina(pag);                   /* perfil Amstrad CPC (16/11): discos y cinta */
+    else if (pagina == PAG_MIDI) midi_pagina(pag);                 /* MIDI (17/11): entrada, sonido y volumen */
+    else if (pagina == PAG_CINTA) cinta_caras_pagina(pag);         /* cinta del MSX (22/11): sus caras */
     else {
         osd_info_t d;
         extern void usb_resumen(u32 *n_disp, u32 t[6]);
@@ -204,6 +220,8 @@ static void osd_render(void)
         net_ip(d.ip);
         d.wifi = 0;
         d.v43 = (u8)cfg_video43();
+        d.hz50 = (u8)cfg_50hz();
+        d.rat_vel = (u8)raton_vel_octavos(cfg_raton_vel());
         if (!d.ip[0] && s3_ip(d.ip)) d.wifi = 1;                    /* rama beta: sin cable, la IP de la S3 (la ultima leida) */
         d.yrw801 = (u8)yrw801_estado();                             /* suma de los 2 MB de la ROM de ondas (yrw801.c) */
         d.tf1_aviso = (u8)perfiles_aviso_tf1();                      /* TF1 solo perfiles: tarjeta nueva sin preparar */
@@ -212,10 +230,33 @@ static void osd_render(void)
         d.tr_v99 = (u8)((tel[33] >> 8) & 1u);                       /* perfil TRV: el TR con V9990 */                           /* perfil TR: +0xC4 bit 2 (tel = MBOX + 0x40) */
         d.tr_bios = (u8)tr_bios_estado();                           /* perfil TR (fase 2): la BIOS del turbo R de la TF2 (tr_bios.c) */
         d.cpu = (d.tr && ((tel[10] >> 15) & 1u)) ? (u8)(((tel[10] >> 14) & 1u) + 1u) : 0u;   /* +0x68 (TR): bit 15 manda el R800, bit 14 modo DRAM */
+        {   midi_info_t mi;                                               /* MIDI interno: la linea del MT-32 (osd_info.c) */
+            int k;
+            midi_info(&mi);
+            d.midi = mi.estado >= MIDI_SIN_ROM ? mi.estado : 0u;       /* MIDI_SIN_ROM=2 .. MIDI_ERROR=5: el estado tal cual; NO y SIN_TARJETA no dibujan nada */
+            for (k = 0; k < 19 && mi.corto[k]; k++) d.midi_corto[k] = mi.corto[k];
+            d.midi_corto[k] = 0;
+            d.midi_carga = (u16)(mi.carga_x10 > 999U ? 999U : mi.carga_x10);
+            d.midi_vol = (u8)cfg_midi_vol();
+        }
+        d.zx = (u8)zx_activo(); d.zx128 = (u8)zx_128(); d.cpc = (u8)cpc_activo();   /* perfil ZX Spectrum: +0xCC bit 4; perfil Amstrad CPC: bit 5; en ellos los datos de MSX (+0x60, +0xC4...) son otra cosa */
+        d.otra = (u8)(perfil_no_msx() && !d.zx);                    /* otra: el CPC (+0xCC bit 5) */
+        d.cinta = (u8)(!perfil_no_msx() && cinta_caras_hay());
+        if (d.zx || d.otra) { d.cinta = 0; d.tr = 0; d.tr_v99 = 0; d.cpu = 0; d.v9990 = 0; d.dual = 0; }
         osd_pagina_info(pag, &d);
     }
     osd_overlay(1);
     enviar();
+}
+
+/* zx.c (perfil ZX Spectrum): el panel esta abierto / cerrarlo (al cargar una cinta, o Esc en su pagina). La maquina se descongela en el proximo repintado */
+int osd_visible(void) { return osd_on; }
+void osd_cierra(void)
+{
+    if (!osd_on) return;
+    osd_on = 0; env_ok = 0;
+    t_next = 0;                                                    /* osd_poll lo ve como "toca repintar": manda el overlay off */
+    log_str("OSD off\n");
 }
 
 /* reparto de las teclas con el OSD abierto: U abre la pagina de la actualizacion, P la de perfiles, ESC vuelve; el resto a la pagina */
@@ -224,8 +265,29 @@ static void tecla(u8 u)
     if (pagina == PAG_INFO) {
         if (u == 0x18u) { pagina = PAG_OTA; ota_tecla(u); }
         else if (u == 0x13u) { pagina = PAG_PERF; perfiles_abre(); }  /* P: perfiles del PL en la TF1 */
-        else if (u == 0x19u) cfg_video43_cambia();                 /* V (rama beta): el V9968 a pantalla completa, 16:9 / 4:3 Scale3x */
+        else if (u == 0x19u && !perfil_no_msx()) cfg_video43_cambia(); /* V (rama beta): el V9968 a pantalla completa, 16:9 / 4:3 Scale3x (con el perfil ZX o CPC no: cambiaria el ajuste del MSX sin verse) */
         else if (u == 0x05u && dual_activo()) { pagina = PAG_DUAL; dual_abre(); }   /* B (perfil Dual): la maquina B */
+        else if ((u == 0x4Fu || u == 0x57u) && !perfil_no_msx() && midi_estado() >= MIDI_SIN_ROM) midi_vol_cambia(1);    /* flecha derecha / + del teclado numerico: volumen del MIDI */
+        else if ((u == 0x50u || u == 0x56u) && !perfil_no_msx() && midi_estado() >= MIDI_SIN_ROM) midi_vol_cambia(-1);   /* flecha izquierda / - */
+        else if (u == 0x10u && !perfil_no_msx() && midi_estado() >= MIDI_SIN_ROM) { pagina = PAG_MIDI; midi_pag_abre(); }   /* M (MIDI interno): la pagina MIDI (entrada, sonido, volumen, reset, buscar ROM) */
+        else if (u == 0x06u && !perfil_no_msx() && cinta_caras_hay()) { pagina = PAG_CINTA; cinta_caras_abre(); }   /* C (22/11): la cinta del MSX y sus caras */
+        else if (u == 0x0Bu && !perfil_no_msx()) cfg_50hz_cambia();       /* H (22/11): las cintas a 50 / 60 Hz (cuenta al lanzar la proxima) */
+        else if (u == 0x1Du && zx_activo()) { pagina = PAG_ZX; zx_abre(); }   /* (remonta y vuelve a listar: la tarjeta puede haber cambiado) */        /* Z (perfil ZX Spectrum): vuelve al navegador de cintas */
+    } else if (pagina == PAG_MIDI) {
+        if (u == 0x29u) pagina = PAG_INFO;                          /* ESC */
+        else midi_pag_tecla(u);
+    } else if (pagina == PAG_CINTA) {                               /* cinta del MSX (22/11) */
+        int r = cinta_caras_tecla(u);
+        if (r == ZX_IR_INFO) pagina = PAG_INFO;
+        else if (r == ZX_CERRAR) osd_cierra();
+    } else if (pagina == PAG_CPC) {                                 /* perfil Amstrad CPC (16/11) */
+        int r = cpc_tecla(u);
+        if (r == ZX_IR_INFO) pagina = PAG_INFO;
+        else if (r == ZX_CERRAR) osd_cierra();
+    } else if (pagina == PAG_ZX) {
+        int r = zx_tecla(u);
+        if (r == ZX_IR_INFO) pagina = PAG_INFO;                     /* I: la pagina de informacion de siempre */
+        else if (r == ZX_CERRAR) osd_cierra();                      /* Esc */
     } else if (pagina == PAG_DUAL) {
         if (u == 0x29u) pagina = PAG_INFO;                          /* ESC */
         else dual_tecla(u);
@@ -309,8 +371,11 @@ void osd_poll(void)
     if (changed) {
         log_str(osd_on ? "OSD on\n" : "OSD off\n");
         env_ok = 0;                                                 /* al abrir, todo de nuevo */
-        pagina = ota_ocupada() ? PAG_OTA : PAG_INFO;
+        pagina = ota_ocupada() ? PAG_OTA : zx_activo() ? PAG_ZX : cpc_activo() ? PAG_CPC : PAG_INFO;   /* perfil ZX Spectrum: F12 abre directamente el navegador de cintas */
         if (ota_perfil_en_curso()) { pagina = PAG_PERF; perfiles_abre_servidor(); }   /* bajando un perfil: su progreso esta en la vista del servidor */
+        if (osd_on && pagina == PAG_ZX) zx_abre();                  /* monta la tarjeta y lista la carpeta */
+        if (osd_on && pagina == PAG_CPC) cpc_abre();
+        if (osd_on && pagina == PAG_INFO && !perfil_no_msx() && cinta_caras_varias()) { pagina = PAG_CINTA; cinta_caras_abre(); }   /* una cinta de varias caras puesta: F12 va a sus caras (I, la informacion) */
     }
     if (OTA_KEY) {                                                  /* tools/ota.tcl: abre el OSD si hace falta */
         u8 k = (u8)OTA_KEY;
@@ -328,6 +393,11 @@ void osd_poll(void)
         if (pagina == PAG_OTA && ota_cambio()) changed = 1;
         if (pagina == PAG_PERF && perfiles_cambio()) changed = 1;
         if (pagina == PAG_DUAL && dual_cambio()) changed = 1;
+        if (pagina == PAG_ZX && zx_cambio()) changed = 1;           /* la cinta avanza, el nombre largo se desplaza... */
+        if (pagina == PAG_CPC && cpc_cambio()) changed = 1;
+        if (pagina == PAG_CINTA && cinta_caras_cambio()) changed = 1;
+    } else if (zx_activo() || cpc_activo()) {                       /* perfil ZX Spectrum o Amstrad CPC: con el panel cerrado las teclas son de la maquina, salvo F11 (pausa / sigue la cinta) */
+        while (teclas_rd != osd_teclas_wr) { if (osd_teclas[teclas_rd & 15u] == 68u) { if (cpc_activo()) cpc_f11(); else zx_f11(); } teclas_rd++; }
     } else teclas_rd = osd_teclas_wr;                               /* con el OSD cerrado las teclas son del MSX */
     if (changed || now >= t_next) pendiente = 1;
     if (!pendiente) return;

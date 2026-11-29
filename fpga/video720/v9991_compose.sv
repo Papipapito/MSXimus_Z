@@ -147,7 +147,7 @@ module v9991_compose (
                           (r_mode == 2'b10) ? 2'd3 : mode_s1;
     wire signed [12:0] wx13 = {{2{r_wx[10]}}, r_wx};
     wire signed [12:0] wxk  = (reso99 == 3'd1) ? (wx13 << 1) + wx13 :            // B2 x3
-                              (reso99 == 3'd2 || reso99 == 3'd4) ? (wx13 << 1) : // B3 y B5 x2 (B5: 29/10/2026)
+                              (reso99 == 3'd2 || reso99 == 3'd4 || reso99 == 3'd5) ? (wx13 << 1) : // B3, B5 y B6 x2 (B5: 29/10, B6: 28/11/2026)
                               (reso99 == 3'd3) ? wx13 + (wx13 >>> 1) :           // B4 x1,5
                               (reso99 == 3'd6) ? wx13 :                          // B7 x1 (28/10/2026)
                                                  (wx13 << 2);                    // B1 x4
@@ -157,11 +157,11 @@ module v9991_compose (
     // la demo del menu en la cadena del V9990 (28/10): sin esto la ventana caia 14 px a la izquierda. El core pintaba
     // ademas el contenido un punto antes que su ventana DA (B1: 13 puntos de borde, no 14): arreglado en el tiny9990
     // (COLOR_DECODE_DELAY 4, V9991 paso 3), asi que estos xstart son exactos punto a punto (B7: 72 + 56 = 128, k = 1).
-    wire signed [12:0] xs13 = (reso99 == 3'd4) ? 13'sd0 : (reso99 == 3'd1 || reso99 == 3'd3) ? 13'sd64 : 13'sd128;   // B5: los 1280 enteros
+    wire signed [12:0] xs13 = (reso99 == 3'd4 || reso99 == 3'd5) ? 13'sd0 : (reso99 == 3'd1 || reso99 == 3'd3) ? 13'sd64 : 13'sd128;   // B5: los 1280 enteros
     wire signed [12:0] x0_n = xs13 + wxk;
     wire signed [12:0] wy13 = {{2{r_wy[10]}}, r_wy};
-    wire signed [12:0] ys13 = (reso99 == 3'd4) ? 13'sd60 : (reso99 == 3'd1 || reso99 == 3'd3) ? 13'sd0 : 13'sd42;   // B5: 600 lineas centradas
-    wire signed [12:0] wyk  = (il99 || reso99 == 3'd4) ? (wy13 + (wy13 >>> 1)) : ((wy13 << 1) + wy13);   // x1,5 entrelazado (424 lineas) y B5 (400), x3 si no
+    wire signed [12:0] ys13 = (reso99 == 3'd5) ? 13'sd0 : (reso99 == 3'd4) ? 13'sd60 : (reso99 == 3'd1 || reso99 == 3'd3) ? 13'sd0 : 13'sd42;   // B5: 600 lineas centradas
+    wire signed [12:0] wyk  = (il99 || reso99 == 3'd4 || reso99 == 3'd5) ? (wy13 + (wy13 >>> 1)) : ((wy13 << 1) + wy13);   // x1,5 entrelazado (424 lineas) y B5 (400), x3 si no
     wire signed [12:0] y0_n = ys13 + wyk;
     wire [9:0]  sx0_n  = (r_bord ? 10'd0 : 10'd64) + {1'b0, r_srcx, 1'b0};
     wire [8:0]  sy0_s  = (r_bord ? 9'd0 : 9'd14) + {1'b0, r_srcy};

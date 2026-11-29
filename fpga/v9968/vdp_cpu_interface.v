@@ -112,6 +112,7 @@ module vdp_cpu_interface (
 	input		[8:0]	status_border_position,		//	S#8, S#9
 	input				vram_access_mask,			//	MXC
 	input				force_highspeed,
+	output	[15:0]		dbg_orphan,					//	22/11/2026 (Rescate Atlantida): datos de lectura que llegan sin lectura pendiente (ignorados)
 
 	output	[4:0]		reg_screen_mode,
 	output				reg_sprite_magify,
@@ -151,6 +152,11 @@ module vdp_cpu_interface (
 	output				reg_vram256k_mode,
 	output				reg_sprite16_mode,
 	output				reg_flat_interlace_mode,
+	output	[3:0]		reg_cpu_bank,
+	output	[3:0]		reg_bg_bank,
+	output	[3:0]		reg_sprite_bank,
+	output	[3:0]		reg_command_src_bank,
+	output	[3:0]		reg_command_dst_bank,
 
 	input	[1:0]		button,
 	output				pulse0,
@@ -234,6 +240,11 @@ module vdp_cpu_interface (
 	//	ff_fakeID se fusionan en ESTE bit. V58=1 => se comporta como un V9958
 	//	(ID de V9958 en S#1, sin comandos extendidos, sin 256K).
 	reg					ff_v9958_mode;
+	reg		[3:0]		ff_cpu_bank;
+	reg		[3:0]		ff_bg_bank;
+	reg		[3:0]		ff_sprite_bank;
+	reg		[3:0]		ff_command_src_bank;
+	reg		[3:0]		ff_command_dst_bank;
 
 	reg					ff_2nd_access;
 	reg		[7:0]		ff_1st_byte;
@@ -245,6 +256,7 @@ module vdp_cpu_interface (
 	wire	[17:0]		w_next_vram_address;
 	reg					ff_vram_address_write;		//	アドレス設定が書き込み用に設定されたかどうか
 	reg					ff_vram_write;				//	実際のアクセスが書き込みアクセスかどうか
+	reg					ff_inc_rd;					//	22/11/2026: el ff_vram_address_inc en curso es de una LECTURA (post-incremento)
 	reg		[7:0]		ff_vram_wdata;
 	reg					ff_vram_address_inc;		//	アドレスインクリメント要求
 	reg					ff_vram_valid;
@@ -356,6 +368,19 @@ module vdp_cpu_interface (
 	//	que la transferencia existe para los dos lados del handshake.
 	assign w_bus_accept	= bus_valid & bus_ready;
 
+	//	22/11/2026 (Rescate Atlantida, Dinamic): un dato de lectura de VRAM solo vale si hay una lectura PENDIENTE (la pre-lectura en
+	//	vuelo, o una bloqueante: ff_busy de una lectura). Antes cualquier vram_rdata_en daba ff_vram_address_inc: uno huerfano entre una
+	//	puesta de direccion de escritura (noinc=1) y el primer OUT 98h se comia el noinc y la rafaga entera caia UN BYTE MAS ALLA (en
+	//	SCREEN 2, la ultima linea de cada caracter en la linea 0 del de la derecha: las "rayas" junto a los muñecos, VRAM leida por JTAG).
+	wire				w_rd_pend	= ff_pf_inflight | ( ff_busy & ~ff_vram_write );
+	wire				w_rdata_ok	= vram_rdata_en & w_rd_pend;
+	reg		[15:0]		ff_orphan;
+	always @( posedge clk ) begin
+		if( !reset_n )										ff_orphan <= 16'd0;
+		else if( vram_rdata_en && !w_rd_pend && ff_orphan != 16'hFFFF )	ff_orphan <= ff_orphan + 16'd1;
+	end
+	assign dbg_orphan	= ff_orphan;
+
 	assign w_write		= ff_bus_valid &  ff_bus_write & ~ff_busy & ~ff_pf_inflight;
 	assign w_read		= ff_bus_valid & ~ff_bus_write & ~ff_busy & ~ff_pf_inflight;
 
@@ -368,6 +393,7 @@ module vdp_cpu_interface (
 	//	avanza y el byte guardado ya no corresponde a la direccion actual)
 	assign w_pf_invalidate		= w_set_vram_address |
 								  (ff_register_write & (ff_register_num == 6'd14)) |
+							  (ff_register_write & (ff_register_num == 6'd28)) |	//	18/11 (HRA! v0.99.11): el banco de la CPU tambien cambia el byte que toca
 								  (w_write & ff_port0);
 	assign w_pf_hit				= w_read & ff_port0 & ff_pf_valid;
 
@@ -480,10 +506,12 @@ module vdp_cpu_interface (
 			ff_busy				<= 1'b0;
 			ff_pf_req			<= 1'b0;
 			ff_pf_inflight		<= 1'b0;
+			ff_inc_rd			<= 1'b0;
 		end
 		else begin
-			if( vram_rdata_en ) begin
+			if( w_rdata_ok ) begin
 				ff_vram_address_inc	<= 1'b1;
+				ff_inc_rd			<= 1'b1;	//	22/11: incremento de LECTURA (post-incremento: deja el puntero en el byte siguiente)
 				ff_pf_inflight		<= 1'b0;
 			end
 			else if( ff_vram_valid ) begin
@@ -511,6 +539,7 @@ module vdp_cpu_interface (
 				ff_vram_write		<= 1'b1;
 				ff_vram_wdata		<= ff_bus_wdata;
 				ff_vram_address_inc <= 1'b1;
+				ff_inc_rd			<= 1'b0;	//	22/11: incremento de ESCRITURA (pre-incremento salvo noinc)
 				ff_busy				<= 1'b1;
 				ff_pf_req			<= 1'b0;
 			end
@@ -570,7 +599,18 @@ module vdp_cpu_interface (
 			ff_vram_address_noinc	<= 1'b0;
 		end
 		else if( ff_vram_address_inc ) begin		//	1clock pulse
-			if( ff_vram_address_noinc ) begin
+			//	22/11/2026 (Rescate Atlantida, Dinamic): el contador del V9938/TMS9918 (openMSX VDP.cc) es POST-incremento: la lectura
+			//	anticipada de una puesta de direccion de LECTURA deja el puntero en A+1 y un OUT (98h) escribe AHI y luego avanza. Aqui
+			//	la escritura PRE-incrementa (salvo tras una puesta de escritura: noinc), asi que tras una lectura caia en A+2: la tira de
+			//	0x5ffc del juego (puesta de LECTURA + 208 OUT) corrida un byte = las rayas. Ahora un incremento de LECTURA avanza siempre
+			//	y deja noinc = 1: la escritura siguiente va al puntero actual, como en el silicio. Banco: tb_rescate.sv +RDWR.
+			if( ff_inc_rd ) begin
+				ff_vram_address_noinc	<= 1'b1;
+				if( ff_screen_mode[4:3] == 2'b00 )	ff_vram_address[13:0]	<= w_next_vram_address[13:0];
+				else if( !ff_v9958_mode )			ff_vram_address			<= w_next_vram_address;
+				else								ff_vram_address			<= { 1'b0, w_next_vram_address[16:0] };
+			end
+			else if( ff_vram_address_noinc ) begin
 				ff_vram_address_noinc	<= 1'b0;
 			end
 			//	MSXimus _125 (re-aplicado sobre th9958): VR=0 (R#8 bit3) NO
@@ -675,6 +715,11 @@ module vdp_cpu_interface (
 			//	=> comandos extendidos y 256K DESACTIVADOS tras el reset, que es
 			//	el comportamiento que ya teniamos.
 			ff_v9958_mode <= 1'b1;
+			ff_cpu_bank <= 4'd0;
+			ff_bg_bank <= 4'd0;
+			ff_sprite_bank <= 4'd0;
+			ff_command_src_bank <= 4'd0;
+			ff_command_dst_bank <= 4'd0;
 		end
 		else if( ff_register_write ) begin
 			case( ff_register_num )
@@ -796,20 +841,30 @@ module vdp_cpu_interface (
 				begin
 					if( !ff_lock_extregs ) begin	//	gen C: la BIOS escribe R#21=0 en cada init y NO debe cambiar el modo
 						ff_v9958_mode <= ff_1st_byte[0];
+						if( ff_1st_byte[0] == 1'b1 ) begin
+							//	HRA! v0.99.11: en modo V9958 todo vuelve al banco 0 (las bases [17] las deja el gen C como estan)
+							ff_cpu_bank <= 4'd0;
+							ff_bg_bank <= 4'd0;
+							ff_sprite_bank <= 4'd0;
+							ff_command_src_bank <= 4'd0;
+							ff_command_dst_bank <= 4'd0;
+						end
 					end
 				end
 			8'd23:	//	R#23 = [DO7][DO6][DO5][DO4][DO3][DO2][DO1][DO0]
 				begin
 					ff_vertical_offset <= ff_1st_byte;
 				end
-			8'd25:	//	R#25 = [N/A][CMD][N/A][YAE][YJK][N/A][MSK][SP2]
+			8'd25:	//	R#25 = [SPS][CMD][N/A][YAE][YJK][N/A][MSK][SP2]
 				begin
 					ff_scroll_planes <= ff_1st_byte[0];
 					ff_left_mask <= ff_1st_byte[1];
 					ff_yjk_mode <= ff_1st_byte[3];
 					ff_yae_mode <= ff_1st_byte[4];
 					ff_command_enable <= ff_1st_byte[6];
-					ff_sprite_priority_shuffle <= ff_1st_byte[7];
+					if( !ff_lock_extregs && !ff_v9958_mode ) begin
+						ff_sprite_priority_shuffle <= ff_1st_byte[7];
+					end
 				end
 			8'd26:	//	R#26 = [N/A][N/A][HO8][HO7][HO6][HO5][HO4][HO3]
 				begin
@@ -818,6 +873,26 @@ module vdp_cpu_interface (
 			8'd27:	//	R#27 = [N/A][N/A][N/A][N/A][N/A][HO2][HO1][HO0]
 				begin
 					ff_horizontal_offset_l <= ff_1st_byte[2:0];
+				end
+			8'd28:	//	R#28 = [N/A][N/A][N/A][N/A][CB3][CB2][CB1][CB0]	CPU access VRAM bank (A21..A18)
+				begin
+					if( !ff_lock_extregs && !ff_v9958_mode ) begin
+						ff_cpu_bank <= ff_1st_byte[3:0];
+					end
+				end
+			8'd29:	//	R#29 = [SB3][SB2][SB1][SB0][BB3][BB2][BB1][BB0]	Sprite / Background VRAM bank
+				begin
+					if( !ff_lock_extregs && !ff_v9958_mode ) begin
+						ff_bg_bank <= ff_1st_byte[3:0];
+						ff_sprite_bank <= ff_1st_byte[7:4];
+					end
+				end
+			8'd30:	//	R#30 = [DB3][DB2][DB1][DB0][SB3][SB2][SB1][SB0]	VDP command destination / source VRAM bank
+				begin
+					if( !ff_lock_extregs && !ff_v9958_mode ) begin
+						ff_command_src_bank <= ff_1st_byte[3:0];
+						ff_command_dst_bank <= ff_1st_byte[7:4];
+					end
 				end
 			default:
 				begin
@@ -947,7 +1022,7 @@ module vdp_cpu_interface (
 		end
 		//	MSXimus _149: si la lectura completada era una PRE-lectura, su dato NO
 		//	va al bus (va al buffer, mas abajo) — el bus lo recoge en el IN.
-		else if( vram_rdata_en && !ff_pf_inflight ) begin
+		else if( w_rdata_ok && !ff_pf_inflight ) begin
 			if( vram_access_mask ) begin
 				ff_bus_rdata		<= 8'b11111111;
 			end
@@ -1139,4 +1214,9 @@ module vdp_cpu_interface (
 	assign reg_vram256k_mode						= ~ff_v9958_mode;
 	assign reg_sprite16_mode						= ff_sprite16_mode;
 	assign reg_flat_interlace_mode					= ff_flat_interlace_mode;
+	assign reg_cpu_bank								= ff_cpu_bank;
+	assign reg_bg_bank								= ff_bg_bank;
+	assign reg_sprite_bank							= ff_sprite_bank;
+	assign reg_command_src_bank						= ff_command_src_bank;
+	assign reg_command_dst_bank						= ff_command_dst_bank;
 endmodule

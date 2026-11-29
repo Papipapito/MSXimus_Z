@@ -2,7 +2,7 @@
 
 <p align="center"><b>MSXimus Z — a complete MSX2+ on the OMDAZZ ZYNQ MINI (XC7Z020)</b></p>
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-Z1.4.9-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-Z1.5.3-blue">
   <img alt="fpga" src="https://img.shields.io/badge/FPGA-Xilinx%20Zynq%20XC7Z020-green">
   <img alt="license" src="https://img.shields.io/badge/license-GPLv3%20%2B%20non--commercial%20components-orange">
 </p>
@@ -37,7 +37,7 @@ This repository holds the core (`fpga/`) and the companion (`fpga/zynq/arm/`) of
 | **Network** | **Ethernet** on J3 (the companion behaves as the MSX's ESP32: UNAPI, File-Hunter, hget, **TLS**) or **WiFi** with an ESP32-S3 on CAM1. Search and download ROMs, disks and tapes straight from the menu |
 | **On screen** | The **F12 panel**, in colour: temperature, voltages, SD card, USB devices by type, Z80 and turbo, screen mode, active VDP, network. And the board's **OLED** as a permanent status display |
 | **Desktop** | Launch a game or a disk into a **window** on the V9990 desktop (keys V and B in the menu): clock, "Now playing" and a system card with IP, temperature, uptime and USB. The clock comes from the network (NTP, European summer time) |
-| **Profiles** | Other systems for the PL, kept on a microSD in **TF1** and downloaded from the board (F12 → P → S): **Music** (YM2151 and SN76489), **Dual** (a second MSX2+ machine), **Turbo R** (R800 and Z80 with hot switching, OPL4, 2 MB mapper) and **Turbo R V9990** (NEO-16 ROMs up to 16 MB). They are not in the GitHub release: the board always downloads them from msx.barcelona |
+| **Profiles** | Other systems for the PL, kept on a microSD in **TF1** and downloaded from the board (F12 → P → S): **Music** (YM2151 and SN76489), **Dual** (a second MSX2+ machine), **Turbo R** (R800 and Z80 with hot switching, OPL4, 2 MB mapper), **Turbo R V9990** (NEO-16 ROMs up to 16 MB), from Z1.4.11, **ZX Spectrum** (a 48K / 128K Spectrum that loads `.TAP` and `.TZX` tapes from the card; [chapter 13 of the manual](docs/manual/13-perfil-zx.md), in Spanish) and, from Z1.4.12, **Amstrad CPC 6128** (`.DSK` disks and `.CDT` tapes, [chapter 14](docs/manual/14-perfil-cpc.md)). They are not in the GitHub release: the board always downloads them from msx.barcelona |
 | **Updates** | **Over the network**, by cable or WiFi: F12 → U. Two slots in the QSPI, a signed manifest, and the factory image always one key away |
 | **Languages** | Menus, Settings and panel **in Spanish or in English**, with Nextor 2.1.4 or Nextor 3: four variants to choose from |
 
@@ -80,12 +80,14 @@ The whole machine is **one file**, a `BOOT.bin`: FSBL, bitstream, companion, BIO
 
 | File | Menus | Nextor |
 |---|---|---|
-| `BOOT_Z1.4.9_nextor214-en.bin` | English | **2.1.4** (stable — the one you want) |
-| `BOOT_Z1.4.9_nextor214.bin` | Spanish | 2 |
-| `BOOT_Z1.4.9_nextor3-en.bin` | English | 3 |
-| `BOOT_Z1.4.9_nextor3.bin` | Spanish | 3 |
+| `BOOT_Z1.5.3_nextor214-en.bin` | English | **2.1.4** (stable — the one you want) |
+| `BOOT_Z1.5.3_nextor214.bin` | Spanish | 2 |
+| `BOOT_Z1.5.3_nextor3-en.bin` | English | 3 |
+| `BOOT_Z1.5.3_nextor3.bin` | Spanish | 3 |
 
-The **Music**, **Dual**, **Turbo R** and **Turbo R V9990** profiles are downloaded from the board: F12 → P → S.
+These are the images of **Z1.5.3**, the current version: the same one the network update gives (F12 → U), on the official channel and on the beta one.
+
+The **Music**, **Dual**, **Turbo R**, **Turbo R V9990**, **ZX Spectrum** and **Amstrad CPC** profiles are downloaded from the board: F12 → P → S.
 
 You can change variant later from the update page (F12 → U, arrow keys), so the choice is not final.
 
@@ -134,7 +136,7 @@ The other way to write the factory image, and the only one with a `BOOT.bin` old
 3. From `fpga/zynq`:
 
    ```
-   vivado -mode batch -source tools/qspi_program.tcl -tclargs program w25q128fv-qspi-x4-single BOOT_Z1.4.9_nextor214-en.bin
+   vivado -mode batch -source tools/qspi_program.tcl -tclargs program w25q128fv-qspi-x4-single BOOT_Z1.5.3_nextor214-en.bin
    ```
 
    It erases, writes and verifies, and ends with `PROGRAM_OK`.
@@ -171,7 +173,7 @@ The full story is in [`docs/manual/12-actualizar.md`](docs/manual/12-actualizar.
 **F12** freezes the MSX and draws the panel over the picture, in the menu's language. F12 again and the game carries on exactly where it was.
 
 ```
-  MSXimus Z                          Z1.4.9
+  MSXimus Z                          Z1.5.3
   System
     Temperature   52.3°C  max 55
     Voltages (V)  1.00 · 1.80 · 1.00
@@ -229,7 +231,7 @@ fpga/zynq/arm/get_tinyusb.sh        # once (also get_minimp3.sh and get_mbedtls.
 fpga/zynq/arm/companion/build.sh
 fpga/zynq/arm/fsbl/build.sh
 # 3. The BIOS pack and the wavetable, taken from a BOOT.bin of the release
-python fpga/zynq/arm/boot/extraer_de_boot.py BOOT_Z1.4.9_nextor214-en.bin /tmp/publicado
+python fpga/zynq/arm/boot/extraer_de_boot.py BOOT_Z1.5.3_nextor214-en.bin /tmp/publicado
 # 4. Your BOOT.bin                  -> fpga/zynq/arm/boot/BOOT.bin
 OTA_VERSION=dev fpga/zynq/arm/boot/make_boot.sh /tmp/publicado/pack.bin /tmp/publicado/yrw801.rom
 ```
@@ -240,14 +242,14 @@ The YRW801 (the OPL4 wavetable, 2 MB) can be replaced by a file of 2 MB of zeros
 
 ## Status
 
-**Z1.4.9 is the version on GitHub and the latest** (13/11/2026): the same one the network update (msx.barcelona) offers. It installs from the microSD itself, without Vivado (MSXimusZboot prepares the card), and F12 → U keeps you up to date. Settings, the F12 panel header and the OLED show the system version.
+**Z1.5.3 is the current version** (29/11/2026): the one in the GitHub release and the one the network update gives (msx.barcelona), on the official and beta channels. It gathers the Z1.4.12 to Z1.5.3 betas: internal MIDI, the Amstrad CPC profile, the V9968 from HRA! v0.99.10 with 4 MB of VRAM, fast and multi-side tapes, profile handling with a full card and, on the V9990, the B6 mode over HDMI, the HDMI going back to the MSX by itself and the V99MODOS mode tester. The board installs from the microSD itself, without Vivado (MSXimusZboot prepares the card), and F12 → U brings it and keeps it up to date. Settings, the F12 panel header and the OLED show the system version.
 
 ## Documentation
 
 [`docs/INDICE.md`](docs/INDICE.md) holds two documents, in Spanish:
 
-- A **[quick start guide (Spanish)](docs/manual/00-guia-rapida.md)** and a **user manual** in twelve chapters: what it is, installation, SD cards, menu, ROMs and mappers, MSX-DOS and Nextor, network, audio, video, troubleshooting, tape and updating.
-- A **technical reference** in fifteen: architecture, I/O ports, memory maps, BIOS pack, V9968, SD and DMA, building, verification, changelog, tape, network update, companion, V9990 with geo3d, and the Dual and Turbo R profiles.
+- A **[quick start guide (Spanish)](docs/manual/00-guia-rapida.md)** and a **user manual** in fifteen chapters: what it is, installation, SD cards, menu, ROMs and mappers, MSX-DOS and Nextor, network, audio, video, troubleshooting, tape, updating, the ZX Spectrum profile, the Amstrad CPC profile and MIDI.
+- A **technical reference** in sixteen: architecture, I/O ports, memory maps, BIOS pack, V9968, SD and DMA, building, verification, changelog, tape, network update, companion, V9990 with geo3d, and the Dual, Turbo R and ZX profiles.
 
 ## Repository layout
 
@@ -269,6 +271,9 @@ docs/                 User manual and technical reference
 
 ## Latest versions
 
+- **Z1.5.3** (29/11, on GitHub and over the network, official and beta channels): Z1.5.0 plus the Z1.5.1 to Z1.5.3 betas. **V9990**: the B6 mode (640 × 480) over HDMI; colour 0 at 2 and 4 bpp no longer shows the previous mode's colour; B2 at 16 bpp without repeated words; when a V9990 program ends, the HDMI goes back to the V9968 by itself (no need to press Pause). **V99MODOS** (`.COM` and `.ROM`, in the release): walks through the 29 V9990 modes. Everything Z1.5.0 brought reaches the official channel and GitHub with this version. After updating, download the profiles again (F12 → P → S). [Changelog](docs/tecnica/09-changelog.md) (Spanish).
+- **Z1.5.0** (25/11, beta channel only): gathers the Z1.4.12 to Z1.4.27 betas. **Internal MIDI**: the MSX sees the Music Module and MSX-MIDI interfaces, and an MT-32 / CM-32L (Munt, with the Roland ROMs), a General MIDI (a SoundFont) or the OPL4 plays it, with no external hardware; **MIDI-PAC** turns the FM music into MIDI; MIDI page in the F12 panel (M). **Amstrad CPC 6128 profile** (`.DSK` disks and `.CDT` tapes; not tested on the board). **V9968** up to date with HRA! v0.99.10 and **4 MB of VRAM**. **Tapes**: fast loading (RETURN; SHIFT + RETURN at normal speed) and multi-side games (multiload, list of sides in F12). *Rescate Atlántida* without stripes and *North & South* loads from tape. File-Hunter: **D** only downloads. USB mouse wheel. **Profiles**: with a full card a profile can be updated or swapped for another, and the server list scrolls. After updating, download the profiles again (F12 → P → S). [Changelog](docs/tecnica/09-changelog.md) (Spanish).
+- **Z1.4.11** (15/11, network update only): the **ZX Spectrum** profile, a 48K / 128K Spectrum in place of the MSX. It loads `.TAP` and `.TZX` tapes from the TF2 card with an automatic motor and a ×6 loading turbo, from its own page in the F12 panel; USB keyboard and Kempston gamepad. No ULA contention and no `.SNA` / `.Z80` snapshots. Everything else is Z1.4.9: the same MSX and the same profiles, which must be downloaded again after updating (F12 → P → S). Tested on the board with a test image; loaded as a profile, not yet. [Chapter 13 of the manual](docs/manual/13-perfil-zx.md) (Spanish).
 - **Z1.4.9** (13/11, on GitHub and over the network): gathers the Z1.4.5 to Z1.4.9 betas. **V9968**: HRA!'s fixes from v0.94 to v0.98 (the *Dragon Quest II* logo, sprites with CC = 1, *Dragon Slayer*, the sprite R#23 latch and LMCM) and a sprite cache for the VRAM in DDR (*Space Manbow* no longer smears its sprites). **V9990**: openMSX's November fixes, and USB with an up-to-date TinyUSB. **Turbo R**: the R800 no longer oversleeps after a long HALT (the *Ghosts'n Goblins* V9990 scroll in the TRV profile) and the F12 panel says which CPU is in charge. **Profiles**: in the server view, U and B cut a running search short, with a 2-minute limit and also when booted from SD, and profile 1 is called "Standard". **Menu**: Settings shows the system version, "GM2" only appears with Slot 1 = Game Master 2 and "V/B" only with a V9990. The install card is prepared by **MSXimusZboot** (Windows and macOS), in the release. After updating, download the profiles again (F12 → P → S).
 - **Z1.4.4** (10/11, on GitHub and over the network): **installing no longer needs Vivado**. With SW1 on SD, the board writes the `BOOT.bin` from a FAT32 or FAT16 microSD in TF1 into its own QSPI (F12 → U, A, A, A) and, if it cannot use the card, it says what it found on it. Requirements and step-by-step getting started above and in [chapter 02 of the manual](docs/manual/02-instalacion.md#puesta-en-funcionamiento-paso-a-paso) (Spanish). A profile only loads with the system of its own series: after updating, download the profiles again (F12 → P → S).
 - **Z1.4.3** (09/11, on GitHub and over the network): the microSD in **TF1** is now only the card of the **profiles** and the MSX no longer sees it (it is no longer Nextor's drive B: copy any data on it to TF2 first); the board prepares the card itself (F12 → P), with safeguards, and downloads the profiles by itself; **multi-disk `.dsk`** (an N × 720 KB file mounts as N Nextor drives) and the "Multidisk" type in the menu; `NEXTOR.EMU` is reused in FAT16 partitions instead of losing a cluster per mount; **Nextor 3.0 final**; the ESP32-S3 firmware now lives in its own repository. It brings together Z1.4.1 and Z1.4.2, which were never published on their own: Z1.4.1 added the **Turbo R V9990** profile (NEO-16 up to 16 MB), fixed the 4 MB or larger ROMs launched from the menu in the Turbo R profile and made Illusion City in `.DSK` boot on both Turbo R profiles.
@@ -287,7 +292,7 @@ Every version and what it brings: [`docs/tecnica/09-changelog.md`](docs/tecnica/
 
 The **V9968** belongs to Takayuki Hara and comes under his own BSD-like but **non-commercial** license: it may be redistributed with its notices intact and published for free, **but not sold**. That condition is inherited, so **this project is not for sale**.
 
-The BIOS packs and the `BOOT.bin` images carry the MSX system ROMs, as the rest of the MSXimus family does. **geo3d** is MIT (Alex Moncks), **tiny9990** BSD-3 (buppu3), **IKAOPLL** BSD-2 (Raki). The MSXimus logo belongs to the project.
+The BIOS packs and the `BOOT.bin` images carry the MSX system ROMs, as the rest of the MSXimus family does. The ZX Spectrum profile carries the 48K and 128K Spectrum ROMs: Amstrad has given permission to redistribute the ZX Spectrum ROMs, and retains the copyright on them. **geo3d** is MIT (Alex Moncks), **tiny9990** BSD-3 (buppu3), **IKAOPLL** BSD-2 (Raki). The MSXimus logo belongs to the project.
 
 ---
 

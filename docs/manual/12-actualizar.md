@@ -49,7 +49,7 @@ La página, de arriba abajo:
 1. **F12**, luego **U**. La página busca la versión disponible. Si ya estás en la última, dice *Estás al día* en verde.
 2. Si hay una nueva, en amarillo *Hay una versión nueva*, con sus notas, su tamaño y la marca de la firma. Si no te convence, **ESC**.
 3. **I**. La barra recorre cuatro pasos: **Bajar**, **Borrar**, **Grabar**, **Verif** (*Get / Erase / Write / Check* en inglés). Al bajar muestra los MB y los KB/s. En los dos últimos pasos pone *No apagues la placa*; si se va la luz a media grabación, al volver a encender arranca la imagen de fábrica.
-4. Cuando acaba: *Grabada en la ranura B*. **R** reinicia con ella. Si apagas y enciendes en vez de pulsar **R**, la placa la prueba sola en el siguiente arranque.
+4. Cuando acaba: *Grabada en la ranura B*. **R** reinicia con ella. Si apagas y enciendes en vez de pulsar **R**, la placa la prueba sola en el siguiente arranque. Esto vale también si la placa ya corría desde la B (una actualización anterior): la imagen que acabas de grabar cuenta como **sin probar** hasta que ella misma arranque, por muy bien que esté funcionando la que sigue en marcha.
 5. La imagen nueva arranca. Cuando el MSX lee su tarjeta, la placa la **confirma** y desde entonces es la que arranca siempre. En la página aparece como *ranura B · actualización*.
 
 La descarga no se fía del canal: el manifiesto de la versión va firmado y la imagen se comprueba contra la suma que lleva (tamaño, SHA-256 y cabecera de arranque) antes de grabar y, grabada, se vuelve a leer entera. La clave pública con la que se comprueba está en `fpga/zynq/ota/ota_publica.pem`; la privada no está en ningún repositorio.
@@ -86,8 +86,8 @@ La QSPI guarda dos imágenes:
 | **A** | La de **fábrica**: la que se grabó al instalar la placa. La actualización **no la toca nunca** |
 | **B** | La que baja la actualización |
 
-- Una B recién grabada **se prueba una vez**. Si el MSX llega a leer la tarjeta (o, sin tarjeta, tras unos 20 segundos con el Z80 vivo), la placa la **confirma** y arranca siempre con ella.
-- Si **no arranca** (pantalla negra, se queda a medias, el MSX no lee la tarjeta), **apaga y enciende**: vuelve la A, y su página lo dice con *versión no arrancó*. **R** la prueba otra vez; la placa da tres intentos en total.
+- Una B recién grabada **se prueba una vez**, y solo la confirma ella misma al arrancar (desde la Z1.4.12 la versión que ya estaba en marcha no la da por buena: antes, instalar estando ya en la B podía confirmar una imagen que nunca había arrancado). Si el MSX llega a leer la tarjeta (o, sin tarjeta, tras unos 20 segundos con el Z80 vivo), la placa la **confirma** y arranca siempre con ella. Si la B arranca con el perfil ZX Spectrum (porque es el perfil al encender), no hay MSX que lea la tarjeta: desde la Z1.4.11 se confirma tras unos 20 segundos seguidos de Spectrum en marcha, con el panel F12 cerrado (con el panel abierto la máquina está parada y no cuenta).
+- Si **no arranca** (pantalla negra, se queda a medias, el MSX no lee la tarjeta), **apaga y enciende**: vuelve la A, y su página lo dice con *versión no arrancó*. **R** la prueba otra vez; la placa da tres intentos en total. Si ya corrías desde la B, la A prueba igualmente la nueva una sola vez y, si no arranca, se queda en la A con el aviso (la B anterior ya se ha sobrescrito). Con la Z1.4.11 o anterior, la versión que graba desde la B puede confirmar la imagen nueva sin que haya arrancado; para tener la red de seguridad completa, vuelve antes a la A (**F F**, **R**) y actualiza desde ella.
 - Para **volver a la de fábrica** incluso con una B buena: **F12 → U**, **F** (la página pide *F otra vez: a la de fábrica*), **F** de nuevo (*Fábrica elegida: R reinicia*) y **R**. La B se olvida; una nueva actualización la vuelve a grabar.
 
 ## 8. Errores que enseña la página
@@ -110,7 +110,7 @@ En todos los de red, **U** lo intenta otra vez.
 
 ## 9. Perfiles del PL
 
-Una versión puede traer además **perfiles**: versiones del PL con otros chips u otra máquina (Música, Dual, Turbo R y Turbo R V9990), que se guardan en la microSD de TF1 y se cargan desde la página de perfiles ([capítulo 04, §10](04-menu.md)). Cada versión del sistema necesita los suyos: un perfil de una versión anterior no se carga con la nueva. Por eso, al instalar una versión, la página de actualización avisa con *Perfiles viejos: tecla P* si la tarjeta tiene perfiles que el servidor tiene más nuevos, y **P** lleva a la vista del servidor.
+Una versión puede traer además **perfiles**: versiones del PL con otros chips u otra máquina (Música, Dual, Turbo R, Turbo R V9990 y, desde la Z1.4.11, ZX Spectrum, que en las listas sale como *Spectrum*: [capítulo 13](13-perfil-zx.md)), que se guardan en la microSD de TF1 y se cargan desde la página de perfiles ([capítulo 04, §10](04-menu.md)). Cada versión del sistema necesita los suyos: un perfil de una versión anterior no se carga con la nueva. Por eso, al instalar una versión, la página de actualización avisa con *Perfiles viejos: tecla P* si la tarjeta tiene perfiles que el servidor tiene más nuevos, y **P** lleva a la vista del servidor.
 
 **F12 → P → S** (o **P** en la página de actualización) abre la vista **Servidor** de la página de perfiles: busca igual que la actualización, enseña el canal (*Oficial* o *Beta*) y la lista de perfiles de esa versión con su estado frente a la tarjeta:
 
@@ -123,15 +123,25 @@ Una versión puede traer además **perfiles**: versiones del PL con otros chips 
 
 | Tecla | Qué hace |
 |---|---|
-| **↑ ↓** | Elegir (debajo salen su tamaño y su serie) |
+| **↑ ↓** | Elegir (debajo salen su tamaño y su serie). Se ven 7 a la vez: con más, la lista se desplaza y arriba a la derecha dice cuáles se ven (*1-7/8*) |
 | **Intro** | Baja el elegido y lo instala en la tarjeta |
-| **A** | Baja **todos los que falten o estén viejos**: es lo que hace falta tras cada actualización |
+| **A** | Baja **todos los que falten o estén viejos**: es lo que hace falta tras cada actualización. Los que ya tienes se actualizan (salvo el que corre ahora si la tarjeta está llena); los nuevos, solo los que quepan en la tarjeta (en el orden de la lista). Los que no caben no se bajan |
 | **U** | Busca otra vez |
 | **B** | Cambia de canal y busca en el nuevo |
 | **T** | Prepara la tarjeta de TF1 si está vacía, a medias o con los directorios rotos (con otros datos, **B** en la vista de la tarjeta: [capítulo 03](03-tarjeta-sd.md), sección 2) |
 | **S** o **ESC** | Vuelve a la vista de la tarjeta. Con una descarga en marcha sigue |
 
-Los perfiles de una versión que **aún no has instalado** se ven pero no se bajan (*Instala antes la versión nueva del sistema*): instala la versión (**I**) y entonces **P**, o se sustituirían los que carga la versión de ahora. Al terminar de bajar, el panel se abre solo en esa vista y deja el MSX en pausa el segundo que tarda en guardar el perfil; ESC o F12 lo cierran. Antes de bajar nada la placa comprueba que haya tarjeta en TF1, partición de perfiles y un hueco libre; si falta algo, lo dice (*No hay tarjeta*, *La tarjeta no tiene partición de perfiles: T la crea*, *No queda hueco: borra un perfil*) y no baja nada. Un perfil lleva su SHA-256 en el manifiesto firmado, igual que las imágenes: si llega alterado sale *Descarga dañada*. Actualizar el sistema y bajar un perfil no se pueden hacer a la vez.
+Los perfiles de una versión que **aún no has instalado** se ven pero no se bajan (*Instala antes la versión nueva del sistema*): instala la versión (**I**) y entonces **P**, o se sustituirían los que carga la versión de ahora. Al terminar de bajar, el panel se abre solo en esa vista y deja el MSX en pausa el segundo que tarda en guardar el perfil; ESC o F12 lo cierran. Antes de bajar nada la placa comprueba que haya tarjeta en TF1, partición de perfiles y un hueco libre; si falta algo, lo dice (*No hay tarjeta*, *La tarjeta no tiene partición de perfiles: T la crea*, *No queda hueco: borra un perfil*) y no baja nada. Si no queda hueco, se borra uno en la vista de la tarjeta (**S**, **↑ ↓** hasta un perfil que no se use, **D** e **Intro**) y se repite. Actualizar o volver a bajar un perfil que **ya está** en la tarjeta no necesita borrar nada aunque la tarjeta esté llena: el nuevo ocupa el sitio del viejo (salvo el que corre ahora: carga antes el Normal u otro perfil). Si para hacer sitio la placa ha tenido que sacar de la tarjeta un perfil de una versión anterior del sistema, al acabar lo dice: *Se liberó Turbo R para hacer sitio*. Con la tarjeta llena de perfiles de la versión de ahora, actualizar uno saca primero el viejo y después guarda el nuevo: si en ese momento se va la luz o falla la tarjeta, puede quedar sin ese perfil (nunca a medias). La placa lo dice (*Turbo R ya no está en la tarjeta*) y basta con bajarlo otra vez. Un perfil lleva su SHA-256 en el manifiesto firmado, igual que las imágenes: si llega alterado sale *Descarga dañada*. Actualizar el sistema y bajar un perfil no se pueden hacer a la vez.
+
+### 9.1 Cambiar un perfil por otro
+
+La tarjeta guarda **seis perfiles a la vez** y el servidor puede ofrecer más (por ejemplo, *MSX2++* detrás de los seis de siempre). Para tener uno que no cabe, se cambia por otro que no uses:
+
+1. **F12 → P**: la vista de la tarjeta.
+2. **↑ ↓** hasta el perfil que quieres quitar, **D** y, cuando pregunte *¿Borrar …?*, **Intro**. (Con una descarga en marcha **D** no hace nada: *Hay una descarga en curso*. Espera a que acabe.)
+3. **S**: la vista del servidor. **↑ ↓** hasta el perfil nuevo e **Intro**: se baja y se instala en el hueco que ha quedado libre.
+
+El que has quitado sigue en el servidor: para recuperarlo, lo mismo al revés. Si quitas el perfil que tenías **al encender** (**A** en la vista de la tarjeta), la placa arrancará con el Normal hasta que elijas otro.
 
 Más problemas, en el [capítulo 10](10-problemas.md).
 

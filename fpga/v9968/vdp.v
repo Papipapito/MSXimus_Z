@@ -71,7 +71,7 @@ module vdp (
 
 	output				int_n,
 
-	output		[17:2]	vram_address,
+	output		[21:2]	vram_address,
 	output				vram_write,
 	output				vram_valid,
 	output		[31:0]	vram_wdata,
@@ -108,6 +108,9 @@ module vdp (
 	// 30/10/2026 (rama beta, 4:3 + Scale3x): el modo de pantalla es de 512 puntos por linea (SCREEN6, SCREEN7 o
 	// texto de 80 columnas): en el frame buffer las dos columnas de un punto ya no son la misma. Cuasi-estatico.
 	output				hires512,
+
+	// 22/11/2026 (Rescate Atlantida): datos de lectura de VRAM llegados sin lectura pendiente (vdp_cpu_interface los ignora)
+	output		[15:0]	dbg_orphan,
 
 	// debug pulse
 	input		[ 1:0]	button,
@@ -158,6 +161,7 @@ module vdp (
 	wire		[31:0]	w_screen_mode_vram_rdata;
 	wire		[7:0]	w_screen_mode_display_color;
 	wire				w_screen_mode_display_color_en;
+	wire				w_screen_mode_display_color_border;
 	wire		[9:0]	w_screen_mode;
 
 	wire		[17:0]	w_sprite_vram_address;
@@ -168,7 +172,7 @@ module vdp (
 	wire		[1:0]	w_sprite_display_color_transparent;
 	wire				w_sprite_display_color_en;
 
-	wire		[17:0]	w_command_vram_address;
+	wire		[21:0]	w_command_vram_address;
 	wire				w_command_vram_valid;
 	wire				w_command_vram_ready;
 	wire				w_command_vram_write;
@@ -240,6 +244,11 @@ module vdp (
 	wire				reg_vram256k_mode;
 	wire				reg_sprite16_mode;
 	wire				reg_flat_interlace_mode;
+	wire		[3:0]	reg_cpu_bank;
+	wire		[3:0]	reg_bg_bank;
+	wire		[3:0]	reg_sprite_bank;
+	wire		[3:0]	reg_command_src_bank;
+	wire		[3:0]	reg_command_dst_bank;
 
 	// --------------------------------------------------------------------
 	//	CPU Interface
@@ -294,6 +303,7 @@ module vdp (
 		.status_border_position						( w_status_border_position					),
 		.vram_access_mask							( w_vram_access_mask						),
 		.force_highspeed							( force_highspeed							),
+		.dbg_orphan									( dbg_orphan								),
 		.reg_screen_mode							( reg_screen_mode							),
 		.reg_sprite_magify							( reg_sprite_magify							),
 		.reg_sprite_16x16							( reg_sprite_16x16							),
@@ -332,6 +342,11 @@ module vdp (
 		.reg_vram256k_mode							( reg_vram256k_mode							),
 		.reg_sprite16_mode							( reg_sprite16_mode							),
 		.reg_flat_interlace_mode					( reg_flat_interlace_mode					),
+		.reg_cpu_bank								( reg_cpu_bank								),
+		.reg_bg_bank								( reg_bg_bank								),
+		.reg_sprite_bank							( reg_sprite_bank							),
+		.reg_command_src_bank						( reg_command_src_bank						),
+		.reg_command_dst_bank						( reg_command_dst_bank						),
 		.button										( button									),
 		.pulse0										( pulse0									),
 		.pulse1										( pulse1									),
@@ -367,6 +382,7 @@ module vdp (
 		.screen_mode_vram_rdata						( w_screen_mode_vram_rdata					),
 		.screen_mode_display_color					( w_screen_mode_display_color				),
 		.screen_mode_display_color_en				( w_screen_mode_display_color_en			),
+		.screen_mode_display_color_border			( w_screen_mode_display_color_border		),
 		.screen_mode								( w_screen_mode								),
 		.sprite_vram_address						( w_sprite_vram_address						),
 		.sprite_vram_valid							( w_sprite_vram_valid						),
@@ -449,6 +465,8 @@ module vdp (
 		.reg_command_high_speed_mode				( reg_command_high_speed_mode				),
 		.reg_ext_command_mode						( reg_ext_command_mode						),
 		.reg_vram256k_mode							( reg_vram256k_mode							),
+		.reg_command_src_bank						( reg_command_src_bank						),
+		.reg_command_dst_bank						( reg_command_dst_bank						),
 		.vram_access_mask							( w_vram_access_mask						),
 		.intr_command_end							( w_intr_command_end						)
 	);
@@ -462,6 +480,8 @@ module vdp (
 		.initial_busy								( initial_busy								),
 		.h_count									( w_screen_pos_x[3:0]						),
 		.vram_interleave							( w_vram_interleave							),
+		.reg_bg_bank								( reg_bg_bank								),
+		.reg_sprite_bank							( reg_sprite_bank							),
 		.screen_mode_vram_address					( w_screen_mode_vram_address				),
 		.screen_mode_vram_valid						( w_screen_mode_vram_valid					),
 		.screen_mode_vram_rdata						( w_screen_mode_vram_rdata					),
@@ -477,7 +497,7 @@ module vdp (
 		.command_vram_wdata_mask					( w_command_vram_wdata_mask					),
 		.command_vram_rdata							( w_command_vram_rdata						),
 		.command_vram_rdata_en						( w_command_vram_rdata_en					),
-		.cpu_vram_address							( w_cpu_vram_address						),
+		.cpu_vram_address							( { reg_cpu_bank, w_cpu_vram_address }		),	//	HRA! v0.99.11: R#28 = A21..A18 de la CPU
 		.cpu_vram_valid								( w_cpu_vram_valid							),
 		.cpu_vram_ready								( w_cpu_vram_ready							),
 		.cpu_vram_write								( w_cpu_vram_write							),
@@ -513,6 +533,7 @@ module vdp (
 		.palette_b									( w_palette_b								),
 		.display_color_screen_mode					( w_screen_mode_display_color				),
 		.display_color_screen_mode_en				( w_screen_mode_display_color_en			),
+		.display_color_screen_mode_border			( w_screen_mode_display_color_border		),
 		.display_color_sprite						( w_sprite_display_color					),
 		.display_color_sprite_transparent			( w_sprite_display_color_transparent		),
 		.display_color_sprite_en					( w_sprite_display_color_en					),

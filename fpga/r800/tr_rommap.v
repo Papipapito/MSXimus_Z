@@ -28,6 +28,7 @@ module tr_rommap (
     input  wire        s3,             // slot primario 3 (el expandido de la RAM)
     input  wire [3:0]  e0,             // subslot activo del slot 0 (one-hot)
     input  wire [3:0]  e3,             // subslot activo del slot 3 (one-hot)
+    input  wire        midi_gt,        // 16/11/2026 (docs/tecnica/18-midi.md): el MSX-MIDI interno esta activo -> el bit 0 de 002Eh de la MAIN ROM vale 1 (el FS-A1ST lo trae a 0)
     output reg         req,
     output reg  [23:0] addr,
     output reg         ovr,            // 04/11: con req, la lectura devuelve ovd en vez del dato de la DDR
@@ -40,6 +41,9 @@ module tr_rommap (
         // la ventana del menu lleva en 4018h-401Fh la firma "APRLOPLL" del FM-BIOS: en el 0-1 se lee 00h para que quien la busque encuentre el MSX-MUSIC del 0-2
         ovr <= 1'b0;  ovd <= 8'h00;
         if (tr_map && s0 && e0[1] && pg == 2'b01 && a[13:3] == 11'd3) ovr <= 1'b1;   // 00h
+        // MSX-MIDI interna (FS-A1GT): el software la detecta por el bit 0 de 002Eh de la MAIN ROM (slot 0-0). El FS-A1ST trae 00h, el A1GT 01h (comprobado en las ROM de openMSX;
+        // el byte vecino 002Dh vale 03h en los dos). Se sirve 01h en las lecturas de ROM y de DRAM; con el MIDI apagado (midi_gt = 0) no se toca nada
+        if (tr_map && midi_gt && s0 && e0[0] && !a[15] && a[14:0] == 15'h002E) begin ovr <= 1'b1; ovd <= 8'h01; end
         // La ROM del ESP espera cuadros con HALT en su INIT (49B5h). En el 3-3 la BIOS la llama despues del INIT de Nextor, con DI: el HALT no acababa nunca.
         // Su INIT (4002h) se desvia a un stub en el relleno de la ROM (C9h de 6850h a 7FDFh): 7000h EI / 7001h JP 4010h. Solo en TR: el pack y el estandar no cambian.
         if (tr_map && s3 && e3[3] && pg == 2'b01) begin

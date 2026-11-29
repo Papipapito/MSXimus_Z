@@ -27,7 +27,7 @@ Dos cosas que conviene tener claras:
 
 ### Preparar la tarjeta de TF1 (perfiles)
 
-Los **perfiles** son versiones del sistema con otros chips (Música, Dual, Turbo R...; [capítulo 04](04-menu.md), apartado 10). Se guardan en TF1, en una partición propia sin sistema de ficheros que **Windows no muestra** y que Nextor no ve. La tarjeta tiene que ser de **1 GB o más**. Una vez preparada la tarjeta queda así (la prepara la propia placa; no hace falta ningún programa en el PC):
+Los **perfiles** son versiones del sistema con otros chips u otra máquina (Música, Dual, Turbo R, ZX Spectrum...; [capítulo 04](04-menu.md), apartado 10). Se guardan en TF1, en una partición propia sin sistema de ficheros que **Windows no muestra** y que Nextor no ve. La tarjeta tiene que ser de **1 GB o más**. Una vez preparada la tarjeta queda así (la prepara la propia placa; no hace falta ningún programa en el PC):
 
 | Partición | Qué es |
 |---|---|
@@ -103,6 +103,8 @@ Si `FHUNT` o `TMP` se pierden al copiar (los sistemas de control de versiones no
 ### Las ROMs y los discos
 
 El navegador lista carpetas, ROMs (`.ROM`), discos (`.DSK`), cintas (`.TSX` y `.CAS`, [capítulo 11](11-cinta.md)) y música (`.WAV` y `.MP3`, [capítulo 08](08-audio.md)). Lo demás no se ve, aunque esté. Pueden ir en cualquier carpeta, hasta ocho niveles de profundidad, y el orden es el del directorio.
+
+Las cintas del ZX Spectrum (`.TAP` y `.TZX`) también van en esta tarjeta, pero el menú del MSX no las lista: las enseña el navegador del perfil ZX Spectrum, que lee la primera partición FAT16 o FAT32 ([capítulo 13](13-perfil-zx.md), apartado 5).
 
 | Carpeta | Para qué |
 |---|---|

@@ -927,6 +927,51 @@ static int mxp_cabecera(const u8 *mxp, u32 len, mxpf_perfil *p)
     return MXPF_OK;
 }
 
+/* directorio nuevo (el vigente es el otro sector): escribe y comprueba. El vigente no se toca hasta que este esta bien */
+static int dir_graba(const mxpf_perfil *lista, int n)
+{
+    u32 destino = G_cur ^ 1U, seq = G_seq + 1U;
+    u8 *s = sc(SC_AUX);
+    dir_arma(s, seq, lista, n);
+    if (!blk_wr(G_part + 1U + destino, 1, s)) return MXPF_E_IO;
+    if (!verifica_sec(G_part + 1U + destino, s)) return MXPF_E_VERIFICA;
+    return MXPF_OK;
+}
+
+/* 16/11/2026 (Z1.4.12, seis perfiles en seis huecos): con la tarjeta llena, un perfil de OTRA serie del sistema no se puede cargar
+ * (MXPF_E_SERIE): estorba y se puede sacrificar para dar sitio a uno nuevo. Elegido: el del mismo id que se instala; si no, el mas viejo
+ * (serie menor). Nunca otro de la serie actual (el del mismo id si: ver abajo), ni el que corre ahora, ni nada si no se sabe la serie (JTAG, ota_serie() = 0).
+ * Devuelve el indice en I.p, o -1. id = 0: cualquiera (para saber antes de bajar si habra sitio).
+ * 24/11/2026 (Hito 0 del estudio de perfiles): el del MISMO id se devuelve aunque sea de la serie actual. Asi, con la tarjeta 6/6 de
+ * la serie actual, se puede reinstalar o actualizar un perfil que ya esta (antes: «No queda hueco» y habia que borrar otro). Solo se
+ * llama sin hueco libre (instala_ y mxpf_hay_sitio miran antes I.libres), y nunca devuelve el perfil que corre: si se cortara la luz
+ * entre sacarlo del directorio y escribir el nuevo, la tarjeta se quedaria sin el (nada a medias: el SHA lo protege) y se baja otra vez.
+ * Revision del Hito 0: si el del mismo id es de la serie actual (se puede cargar) y hay otro de otra serie, se libera ese otro (como
+ * antes del Hito 0): el bueno sigue en su hueco hasta el commit del directorio, que es atomico, y si algo falla no se pierde. El del
+ * mismo id de la serie actual solo sale cuando no hay otra cosa (tarjeta 6/6 de la serie actual). */
+static int victima(const char *id)
+{
+    u32 s = ota_serie();
+    int i, v = -1, mismo = -1;
+    if (s == 0U) return -1;
+    for (i = 0; i < I.n; i++) {
+        const mxpf_perfil *q = &I.p[i];
+        if (act_tipo == MXA_TARJETA && mx_eq((const u8 *)act_p.id, (const u8 *)q->id, 9)) continue;   /* nunca el que corre */
+        if (id && mx_eq((const u8 *)id, (const u8 *)q->id, 9)) {                                        /* el mismo id: se reemplaza */
+            if (q->serie != s) return i;                                                                 /* de otra serie: estorba, el primero */
+            mismo = i; continue;                                                                         /* de la serie actual: solo si no hay otro */
+        }
+        if (q->serie == s) continue;                                                                     /* otro de la serie actual: nunca */
+        if (v < 0 || q->serie < I.p[v].serie) v = i;
+    }
+    return v >= 0 ? v : mismo;
+}
+int mxpf_hay_sitio(const char *id) { return I.estado == MXS_OK && (I.libres > 0 || victima(id) >= 0); }
+
+/* el que libero victima() en la ultima instalacion ("" = ninguno; el del mismo id cuenta: quien llama decide si lo dice) */
+static char lib_id[9];
+const char *mxpf_liberado(void) { return lib_id; }
+
 static int instala_(const u8 *mxp, u32 len)
 {
     mxpf_perfil nuevo, lista[MXPF_MAX_PERF];
@@ -934,6 +979,7 @@ static int instala_(const u8 *mxp, u32 len)
     u32 nsec, usado = 0, slot, i, resto, sec;
     int n = 0, r;
     u64 t;
+    lib_id[0] = 0;
     if (ota_ocupada()) return MXPF_E_OCUPADO;
     (void)mxpf_monta();
     if ((r = estado_a_error()) != MXPF_OK) return r;
@@ -948,7 +994,24 @@ static int instala_(const u8 *mxp, u32 len)
     /* hueco libre: ninguno de los que cuenta el directorio vigente (el perfil del mismo id sigue en el suyo hasta el commit) */
     for (i = 0; i < I.n; i++) usado |= 1U << I.p[i].hueco;
     for (slot = 0; slot < G_sn && (usado & (1U << slot)); slot++) { }
-    if (slot >= G_sn) return MXPF_E_LLENO;
+    if (slot >= G_sn) {                                     /* llena: se libera uno (de otra serie, o el del mismo id) ANTES de escribir nada en su hueco */
+        mxpf_perfil quedan[MXPF_MAX_PERF];
+        char vid[9];
+        int v = victima(nuevo.id), m = 0;
+        if (v < 0) return MXPF_E_LLENO;
+        for (i = 0; i < (u32)I.n; i++) if ((int)i != v) quedan[m++] = I.p[i];
+        log_str("mxpf: tarjeta llena: se libera "); log_str(I.p[v].id); log_str(" (serie "); log_dec(I.p[v].serie);
+        log_str(mx_eq((const u8 *)I.p[v].id, (const u8 *)nuevo.id, 9) ? ", el mismo id: se reemplaza)\n" : ")\n");
+        for (i = 0; i < 9U; i++) vid[i] = I.p[v].id[i];
+        if ((r = dir_graba(quedan, m)) != MXPF_OK) return r;   /* el directorio ya no lo nombra: un apagon a partir de aqui no deja un perfil con datos a medias */
+        for (i = 0; i < 9U; i++) lib_id[i] = vid[i];          /* liberado de verdad: aunque falle lo que sigue, ya no esta */
+        (void)mxpf_monta();
+        if (I.estado != MXS_OK) return MXPF_E_DIR;
+        usado = 0;
+        for (i = 0; i < I.n; i++) usado |= 1U << I.p[i].hueco;
+        for (slot = 0; slot < G_sn && (usado & (1U << slot)); slot++) { }
+        if (slot >= G_sn) return MXPF_E_LLENO;
+    }
     nuevo.hueco = (u8)slot; nuevo.lba = G_sf + slot * G_ss;
     nsec = (nuevo.tam + SEC - 1U) / SEC;
     resto = nsec * SEC - nuevo.tam;                         /* el ultimo sector, relleno de ceros (el .mxp puede venir sin rellenar) */
@@ -970,13 +1033,7 @@ static int instala_(const u8 *mxp, u32 len)
     /* el directorio nuevo: el vigente sin el del mismo id, mas este */
     for (i = 0; i < I.n; i++) if (!mx_eq((const u8 *)I.p[i].id, (const u8 *)nuevo.id, 9)) lista[n++] = I.p[i];
     lista[n++] = nuevo;
-    {
-        u32 destino = G_cur ^ 1U, seq = G_seq + 1U;
-        u8 *s = sc(SC_AUX);
-        dir_arma(s, seq, lista, n);
-        if (!blk_wr(G_part + 1U + destino, 1, s)) return MXPF_E_IO;
-        if (!verifica_sec(G_part + 1U + destino, s)) return MXPF_E_VERIFICA;
-    }
+    if ((r = dir_graba(lista, n)) != MXPF_OK) return r;
     log_str("mxpf: instalado "); log_str(nuevo.id); log_str(" "); log_str(nuevo.version); log_str(" en el hueco "); log_dec(slot); log_str("\n");
     (void)mxpf_monta();
     return MXPF_OK;

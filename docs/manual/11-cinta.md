@@ -11,14 +11,17 @@ El fichero entero se carga en memoria antes de reproducirlo, y el límite es **1
 
 Los nombres largos valen; el menú los muestra con su tamaño y aparecen en la pestaña ROM y en ALL.
 
+Las cintas del ZX Spectrum (`.TAP` y `.TZX`) no son para el MSX y el menú no las lista: se cargan con el perfil ZX Spectrum, desde su página del panel F12 ([capítulo 13](13-perfil-zx.md)).
+
 ## 2. Cómo se carga
 
 1. En el menú, RETURN sobre el fichero.
 2. El MSX arranca **en BASIC limpio**: mientras hay una cinta cargada el slot de Nextor desaparece (lo pide el companion al core), así que Nextor no se instala y el juego tiene toda la RAM, como en un MSX sin disco: "MSX BASIC version 3.0 / 28815 Bytes free / Ok". El slot de Nextor solo vuelve cuando se reinicia la placa entera (el reset de la placa, PS_SRST) o se apaga y enciende: el botón de reset del MSX (K2) no lo devuelve, y la cinta sigue "puesta". Mientras tanto tampoco está la unidad de la microSD de TF1, que cuelga de Nextor.
 3. Al aparecer el `Ok` del BASIC, la orden de carga se teclea sola según la primera cabecera de la cinta: `RUN"CAS:"` (programa ASCII), `BLOAD"CAS:",R` (binario) o `CLOAD` y después `RUN` (BASIC tokenizado). Si la cinta no empieza por una cabecera reconocible se teclea `RUN"CAS:"`; si el juego pide otra cosa (los TSX de tsx.eslamejor lo dicen en su ficha), tecléala tú.
 4. `Found: NOMBRE` y a esperar: la cinta corre solo mientras el MSX tiene el motor en marcha, exactamente como la de verdad, así que las pausas entre bloques y los juegos que cargan por fases van bien. Se oye la carga bajita por los altavoces (el "monitor" de la cinta, canal WaveGame del mezclador).
+5. **Carga rápida** (en desarrollo, todavía en ninguna versión publicada): lo que el MSX lee por la BIOS —`CLOAD`, `BLOAD"CAS:"`, `RUN"CAS:"` y los juegos que cargan con las rutinas de casete de la BIOS— llega al instante: una cara de 178 KB en segundos en vez de media hora. Esa parte de la carga no suena. Cuando un juego lee la cinta con su propio cargador (las cintas "turbo" o con protección), esa parte va a la velocidad de siempre y empieza justo donde se quedó la carga rápida.
 
-Mientras el motor del casete está en marcha el turbo se desactiva (las rutinas de casete de la BIOS cuentan ciclos a 3,58 MHz) y vuelve solo en cuanto el motor para.
+Mientras el motor del casete está en marcha y la cinta va a velocidad real, el turbo se desactiva (las rutinas de casete de la BIOS cuentan ciclos a 3,58 MHz) y vuelve solo en cuanto el motor para. Durante la carga rápida no hace falta y el turbo sigue.
 
 ## 3. Consejos
 

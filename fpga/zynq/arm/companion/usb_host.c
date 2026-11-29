@@ -14,6 +14,7 @@
 #include "log.h"
 #include "sleep.h"
 #include "hid_pad.h"
+#include "raton.h"                                          /* 22/11/2026: rueda del raton = velocidad del puntero */
 #include "portable/ehci/ehci_api.h"                         /* ehci_split_signature (parche de TinyUSB) */
 #include "usb_vigila.h"
 
@@ -116,13 +117,22 @@ static s16 mouse_ax, mouse_ay;
 static u16 joy[2];
 
 static u32 kbd_synth[4];                                  /* Z1.1: teclas "de mentira" (tape.c: SHIFT al arrancar, RUN"CAS:") */
+extern int zx_teclado_tapado(void);                   /* zx.c (perfil ZX Spectrum): con el panel F12 abierto, y despues hasta soltar todas las teclas, el teclado USB no llega a la maquina */
+extern int cpc_teclado_tapado(void);                  /* cpc.c (perfil Amstrad CPC): lo mismo */
 static void mbox_kbd_flush(void)
 {
     u32 acc[4] = {kbd_synth[0], kbd_synth[1], kbd_synth[2], kbd_synth[3]};
-    for (int k = 0; k < MAX_KBD; k++) if (kbd[k].used) for (int w = 0; w < 4; w++) acc[w] |= kbd[k].bits[w];
+    if (!zx_teclado_tapado() && !cpc_teclado_tapado())     /* (las teclas sinteticas de kbd_synth_set pasan siempre) */
+        for (int k = 0; k < MAX_KBD; k++) if (kbd[k].used) for (int w = 0; w < 4; w++) acc[w] |= kbd[k].bits[w];
     for (int w = 0; w < 4; w++) { kbd_or[w] = acc[w]; mbox[w] = acc[w]; }
     dsb();
 }
+int usb_teclas_pulsadas(void)                          /* zx.c: algun teclado USB tiene una tecla pulsada */
+{
+    for (int k = 0; k < MAX_KBD; k++) if (kbd[k].used) for (int w = 0; w < 4; w++) if (kbd[k].bits[w]) return 1;
+    return 0;
+}
+void usb_kbd_reflush(void) { mbox_kbd_flush(); }           /* zx.c: vuelve a volcar el teclado al buzon (al soltar las teclas tras cerrar el panel) */
 void kbd_synth_set(const u32 b[4])
 {
     for (int w = 0; w < 4; w++) kbd_synth[w] = b[w];
@@ -157,11 +167,29 @@ static void on_keyboard(u8 dev, u8 idx, const hid_keyboard_report_t *r)
     mbox_kbd_flush();
 }
 
-static void on_mouse(const hid_mouse_report_t *r)
+/* 22/11/2026: la rueda cambia la velocidad del puntero (un nivel por informe con rueda, hacia delante = mas rapido; raton.c);
+ * el nivel vive en qspi_cfg.c, que lo graba en la QSPI 2 s despues del ultimo cambio */
+extern int  cfg_raton_vel(void) __attribute__((weak));
+extern void cfg_raton_vel_fija(int v) __attribute__((weak));
+static s32 rat_resto_x, rat_resto_y;
+static u32 rat_t_calma;                                     /* ultimo montaje (de lo que sea): el paso a protocolo de informe espera RAT_CALMA_MS */
+#define RAT_CALMA_MS 400u
+static void on_mouse(u8 dev, u8 idx, const u8 *rep, u16 len)
 {
-    mouse_btn = r->buttons;
-    mouse_ax = (s16)(mouse_ax + r->x);
-    mouse_ay = (s16)(mouse_ay + r->y);
+    raton_ev_t e;
+    int nivel = cfg_raton_vel ? cfg_raton_vel() : RAT_VEL_DEF;
+    if (!raton_informe(dev, idx, tuh_hid_get_protocol(dev, idx) == HID_PROTOCOL_REPORT, rep, len, &e)) return;
+    if (e.rueda && cfg_raton_vel_fija) {
+        int n = nivel + (e.rueda > 0 ? 1 : -1);
+        if (n >= 0 && n < RAT_VEL_N) {
+            cfg_raton_vel_fija(n); nivel = n;
+            log_str("raton: velocidad "); log_dec((u32)raton_vel_octavos(n)); log_str("/8\n");
+        }
+    }
+    s32 dx = raton_escala(e.dx, nivel, &rat_resto_x), dy = raton_escala(e.dy, nivel, &rat_resto_y);
+    mouse_btn = e.botones;
+    mouse_ax = (s16)(mouse_ax + dx);
+    mouse_ay = (s16)(mouse_ay + dy);
     mouse_seq++;
     mbox_misc_flush();
 }
@@ -171,6 +199,7 @@ void tuh_mount_cb(uint8_t daddr)
 {
     uint16_t vid = 0, pid = 0;
     usb_stats_mount++;
+    rat_t_calma = tusb_time_millis_api();
     if (daddr < USB_DIRS) dev_vivo[daddr] = 1;
     tuh_vid_pid_get(daddr, &vid, &pid);
     log_str("USB: dispositivo "); log_dec(daddr); log_str(" montado, VID:PID "); log_hex(((u32)vid << 16) | pid);
@@ -188,7 +217,13 @@ void tuh_hid_mount_cb(uint8_t dev, uint8_t idx, const uint8_t *desc_report, uint
     log_str("HID "); log_dec(dev); log_str("/"); log_dec(idx); log_str(": ");
     log_str(proto == HID_ITF_PROTOCOL_KEYBOARD ? "teclado" : proto == HID_ITF_PROTOCOL_MOUSE ? "raton" : "generico");
     if (proto == HID_ITF_PROTOCOL_KEYBOARD) { usb_n_kbd++; dev_marca(dev, 1u); }
-    else if (proto == HID_ITF_PROTOCOL_MOUSE) { usb_n_mouse++; dev_marca(dev, 2u); }
+    else if (proto == HID_ITF_PROTOCOL_MOUSE) {
+        usb_n_mouse++; dev_marca(dev, 2u);
+        /* con la rueda en el descriptor: protocolo de informe (en boot muchos ratones no la mandan). La orden NO va aqui: tras este
+         * callback TinyUSB configura el siguiente interfaz por el mismo canal de control y lo encontraria ocupado. usb_host_poll la
+         * manda con el USB en calma (raton_pide_informe); si falla, el raton sigue en boot */
+        if (raton_mount(dev, idx, desc_report, desc_len)) { log_str(" con rueda"); rat_t_calma = tusb_time_millis_api(); }
+    }
     if (proto == HID_ITF_PROTOCOL_NONE) {                    /* mando? (descriptor: ejes/hat/botones) */
         int pl = hid_pad_mount(dev, idx, desc_report, desc_len);
         if (pl >= 0) { usb_n_pad++; dev_marca(dev, 4u); log_str(" -> mando jugador "); log_dec((u32)pl + 1u); }
@@ -223,6 +258,7 @@ void tuh_hid_umount_cb(uint8_t dev, uint8_t idx)
     u8 proto = tuh_hid_interface_protocol(dev, idx);
     if (proto == HID_ITF_PROTOCOL_KEYBOARD && usb_n_kbd) usb_n_kbd--;
     else if (proto == HID_ITF_PROTOCOL_MOUSE && usb_n_mouse) usb_n_mouse--;
+    if (proto == HID_ITF_PROTOCOL_MOUSE) raton_umount(dev, idx);
     for (int k = 0; k < MAX_KBD; k++) if (kbd[k].used && kbd[k].dev == dev && kbd[k].idx == idx) { kbd[k].used = 0; mbox_kbd_flush(); }
     if ((pl = hid_pad_umount(dev, idx)) >= 0) { joy[pl] = 0; mbox_misc_flush(); if (usb_n_pad) usb_n_pad--; }
     log_str("HID "); log_dec(dev); log_str("/"); log_dec(idx); log_str(" quitado\n");
@@ -233,7 +269,7 @@ void tuh_hid_report_received_cb(uint8_t dev, uint8_t idx, const uint8_t *report,
     u8 proto = tuh_hid_interface_protocol(dev, idx);
     usb_stats_reports++;
     if (proto == HID_ITF_PROTOCOL_KEYBOARD && len >= 8) on_keyboard(dev, idx, (const hid_keyboard_report_t *)report);
-    else if (proto == HID_ITF_PROTOCOL_MOUSE && len >= 3) on_mouse((const hid_mouse_report_t *)report);
+    else if (proto == HID_ITF_PROTOCOL_MOUSE) on_mouse(dev, idx, report, len);
     else {                                                   /* generico: mando (hid_pad.c) */
         uint16_t w; int pl = hid_pad_report(dev, idx, report, len, &w);
         if (pl >= 0 && joy[pl] != w) { joy[pl] = w; mbox_misc_flush(); }
@@ -397,6 +433,18 @@ void usb_host_poll(void)
         ehci_rescan(0);
     }
     tuh_task_ext(0, false);
+    if (tuh_inited() && (u32)(t - rat_t_calma) >= RAT_CALMA_MS) {   /* 22/11: un raton con rueda pendiente de pasar a protocolo de informe */
+        u8 d, i;
+        if (raton_pendiente(&d, &i)) {
+            if (d < USB_DIRS && dev_vivo[d] && tuh_hid_set_protocol(d, i, HID_PROTOCOL_REPORT)) {
+                raton_pedido(d, i, 1);
+                log_str("HID "); log_dec(d); log_str("/"); log_dec(i); log_str(": raton a protocolo de informe (rueda)\n");
+            } else if (raton_pedido(d, i, 0)) {
+                log_str("HID "); log_dec(d); log_str("/"); log_dec(i); log_str(": raton sigue en boot\n");
+            }
+            rat_t_calma = t - RAT_CALMA_MS + 50u;            /* el siguiente intento, 50 ms despues */
+        }
+    }
 }
 
 /* ---------------- vigilante del EHCI (1/11/2026) ----------------
@@ -435,7 +483,8 @@ static void usb_reinicia(const char *motivo)
     for (int k = 0; k < 2; k++) xi[k].used = 0;
     f12_prev = 0;
     hid_pad_reset();
-    mbox_kbd_flush(); mbox_misc_flush();                     /* (los umount_cb ya habran publicado; esto deja el buzon limpio) */
+    raton_reset();
+    mbox_kbd_flush(); mbox_misc_flush();                    /* (los umount_cb ya habran publicado; esto deja el buzon limpio) */
 
     /* 4. de nuevo como al encender (otro reset de USB0, el del PHY y tusb_rhport_init) */
     usb_arranca();

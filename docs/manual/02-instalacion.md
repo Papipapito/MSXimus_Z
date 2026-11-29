@@ -60,7 +60,7 @@ Si la pantalla se queda negra y la OLED apagada, la placa no ha encontrado el `B
 
 15. **Preparar TF1 para los perfiles.** El panel F12 avisa *TF1 nueva: P la prepara*. Pulsa **F12 → P**: como la tarjeta tiene datos (el `BOOT.bin`), pide confirmación, **B** y luego **Intro**. La placa la borra entera (el `BOOT.bin` ya no hace falta: está en la QSPI) y la deja con una partición FAT32 de 128 MiB y otra para los perfiles ([capítulo 03](03-tarjeta-sd.md)).
 16. **Última versión.** Con red, **F12 → U** busca la última versión publicada. Si hay una nueva, **I** la baja, la graba en la **ranura B** y la comprueba, y **R** reinicia con ella; si dice *Estás al día*, no hay nada que hacer. La ranura A, la que acabas de grabar, no la toca ninguna actualización: es la vuelta atrás ([capítulo 12](12-actualizar.md)).
-17. **Perfiles.** **F12 → P → S** baja los perfiles (Música, Dual, Turbo R y Turbo R V9990) a TF1.
+17. **Perfiles.** **F12 → P → S** baja los perfiles (Música, Dual, Turbo R, Turbo R V9990, ZX Spectrum y Amstrad CPC) a TF1.
 18. **La tarjeta del MSX.** Si no la tenías, prepárala con MSX SD Maker, ponla en **TF2** y pulsa el botón de reset del MSX (**K2**), o apaga y enciende.
 
 Listo: el MSX arranca al dar la corriente y se actualiza con **F12 → U**. El primer día con el menú lo cuenta la [guía rápida](00-guia-rapida.md).
@@ -130,12 +130,12 @@ Hay un `BOOT.bin` por variante: lo único que cambia entre ellos es el pack de B
 
 ### De dónde sale
 
-La release `Z1.4.9` de GitHub trae los cuatro `BOOT_Z1.4.9_*.bin` listos para grabar y **MSXimusZboot** (Windows y macOS), el programa que prepara con ellos la tarjeta de instalación. El bitstream suelto y el `fsbl.elf` ya no van en la release: solo hacen falta para cargar por JTAG en desarrollo, y se compilan (o se toman de la release `Z1.4.4`; el FSBL no ha cambiado desde entonces). Los arreglos menores no llegan a GitHub: salen solo por la actualización por red. Si sale una versión posterior solo por la red, se graba la de GitHub y luego **F12 → U** la actualiza ([capítulo 12](12-actualizar.md)). Se baja el `BOOT_*.bin` de la variante elegida y ya está; en la QSPI se graba tal cual (sección 4) y para el arranque por SD se copia a la tarjeta con el nombre `BOOT.bin` (sección 5).
+La release `Z1.5.3` de GitHub trae los cuatro `BOOT_Z1.5.3_*.bin` listos para grabar, **MSXimusZboot** (Windows y macOS), el programa que prepara con ellos la tarjeta de instalación, y V99MODOS (`.COM` y `.ROM`, el probador de modos del V9990). El bitstream suelto y el `fsbl.elf` ya no van en la release: solo hacen falta para cargar por JTAG en desarrollo, y se compilan (o se toman de la release `Z1.4.4`; el FSBL no ha cambiado desde entonces). Los arreglos menores no llegan a GitHub: salen solo por la actualización por red. Si sale una versión posterior solo por la red, se graba la de GitHub y luego **F12 → U** la actualiza ([capítulo 12](12-actualizar.md)). Se baja el `BOOT_*.bin` de la variante elegida y ya está; en la QSPI se graba tal cual (sección 4) y para el arranque por SD se copia a la tarjeta con el nombre `BOOT.bin` (sección 5).
 
 Quien prefiera montarlo (con sus propias ROMs en el pack, o con un core compilado) tiene un script de bash:
 
 ```bash
-OTA_VERSION=Z1.4.9 OTA_SERIE=2026111301 fpga/zynq/arm/boot/make_boot.sh [pack.bin] [yrw801.rom]
+OTA_VERSION=Z1.5.3 OTA_SERIE=2026112904 fpga/zynq/arm/boot/make_boot.sh [pack.bin] [yrw801.rom]
 ```
 
 Busca `fpga/zynq/arm/fsbl/fsbl.elf`, `fpga/zynq/arm/companion/companion.elf` y `fpga/zynq/msximus_zynq.bit`; el pack por defecto es el de Nextor 2.1.4 en castellano y la ROM de ondas por defecto `yrw801.rom`, los dos de `packs/zynq/` del repositorio privado de BIOS `Papipapito/bios-msxnano-msximus`, que se clona como carpeta hermana de este repositorio (o donde diga la variable de entorno `MSXIMUS_BIOS_PRIV`). La ROM de ondas se copia a `arm/boot/` para el `.bif`. Llama al `bootgen` de Vivado 2019.2 y deja `BOOT.bin` en `fpga/zynq/arm/boot/`. `OTA_VERSION` y `OTA_SERIE` (un entero creciente, tipo AAAAMMDDNN) rellenan el `ota_info`; sin ellas la imagen se identifica como `dev` con serie 0. La variante y el idioma los deduce el script del propio pack. Los ficheros `.elf` y `.bit` no se versionan: salen de compilar ([capítulo 07 de la referencia técnica](../tecnica/07-construccion.md)). El `fsbl.elf` tampoco va en la release de GitHub: quien graba la QSPI lo compila (sección 4).

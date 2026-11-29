@@ -1,0 +1,25 @@
+mt32emu (Munt) 2.8.4 - copia para el nucleo 1 del MSXimus Z (MIDI interno, emulacion del Roland MT-32 / CM-32L)
+
+Origen:    https://github.com/munt/munt   (directorio mt32emu/src)
+Commit:    f5b968c  "Bumped versions: mt32emu 2.8.4, mt32emu-qt 1.12.4, ..."
+Licencia:  GNU LGPL 2.1 o posterior (COPYING.LESSER.txt; COPYING.txt es la GPL 2 a la que remite). Autores: AUTHORS.txt.
+           Copyright (C) 2003-2009 Dean Beeler, Jerome Fisher; 2011-2024 Dean Beeler, Jerome Fisher, Sergey V. Mikayev.
+           Munt no esta avalado por Roland ni tiene relacion con Roland Corp.
+
+Que se ha copiado (sin tocar una sola linea de los .cpp/.h de Munt):
+  src/Analog, BReverbModel, Display, File, LA32FloatWaveGenerator, LA32Ramp, LA32WaveGenerator, MidiStreamParser, Part,
+  Partial, PartialManager, Poly, ROMInfo, Synth, Tables, TVA, TVF, TVP (.cpp y .h) y src/sha1/sha1.{cpp,h}, mas las
+  cabeceras sueltas que estos incluyen (Enumerations.h, globals.h, internals.h, LA32FloatMath.h, MemoryRegion.h,
+  MidiEventQueue.h, mmath.h, Structures.h, SysexBuilder.h, Types.h).
+Que NO se ha copiado: c_interface/, srchelper/, test/, FileStream.*, SampleRateConverter.*, VersionTagging.*, mt32emu.h
+  (el codigo de MSXimus incluye las cabeceras sueltas que necesita), config.h.in, CMake y los demas proyectos de Munt.
+
+Cambios respecto a Munt:
+  - src/config.h: NO es de Munt. Lo que CMake generaria de config.h.in para una compilacion estatica de la API C++.
+  - Ninguno mas. Las opciones se pasan por la linea de comandos (ver ../build_core1.sh):
+      -DMT32EMU_FASTER_MATH=1 -DMT32EMU_WITH_EXP2F -DMT32EMU_WITH_SNPRINTF -fno-exceptions -fno-rtti -ffp-contract=off
+  - Munt llama a rand() en el vibrato (TVP.cpp:330): el nucleo 1 define su propia rand() (midi_core.cpp), igual en el PC y
+    en la placa, para que el audio sea reproducible.
+
+Las ROM de Roland (control y PCM) NO se incluyen ni se incluiran nunca en este repositorio: el usuario las deja en la
+tarjeta TF2, en la carpeta /MT32/ (ver ../midi.c y docs/tecnica/12-companion.md).

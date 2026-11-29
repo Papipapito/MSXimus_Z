@@ -31,6 +31,8 @@
 //    x1,5 = 600, centradas (cy 60..659; negro y transparente fuera). Asi el V9968 a x0,5 son
 //    exactamente 256 x 212 puntos de B5 (el "256x212 dentro de 640x400" de Nishi) y el patron de
 //    lineas es el 2,1 del entrelazado. x1,8 (los 720) habria dado lineas 2,2,2,2,1 y una ventana inexacta.
+//  * B6 (28/11/2026: 640 x 480, HSCN + C25M, con el maestro de 21 MHz y el cuadro a 59,96 Hz): 640 px x2 = los 1280
+//    y 480 lineas x1,5 = las 720 enteras (sin franjas), con los mismos factores que B5 (el punto, 2 x 1,5).
 //  * ENTRELAZADO (28/10/2026, IL + EO en R#7): los dos campos se TEJEN en el frame buffer
 //    (480 lineas, 2 x linea + campo, el cuadro se publica al acabar el campo impar) y el
 //    mostrador escala 480 -> 720 (x1,5: patron 2,1,2,1; el aspecto es el de 240 x3).
@@ -67,7 +69,7 @@ module msx2hdmi_v9990 #(
     input  wire        hs,           // ACTIVO ALTO
     input  wire        vs,           // ACTIVO ALTO
     input  wire        de,           // 1 = pixel visible (bordes incluidos)
-    input  wire [2:0]  reso,         // T9990_RESO: 0 B1, 1 B2, 2 B3, 3 B4, 4 B5 (29/10/2026), 6 B7 (5 = B6, sin soporte)
+    input  wire [2:0]  reso,         // T9990_RESO: 0 B1, 1 B2, 2 B3, 3 B4, 4 B5 (29/10/2026), 5 B6 (28/11/2026), 6 B7
     input  wire        il,           // entrelazado con lineas dobles (IL y EO en R#7), clk
     input  wire        eo,           // campo en curso (STATUS.EO), clk
     input  wire        scanlines,    // 1 = atenuar al 50% la tercera linea
@@ -201,7 +203,7 @@ module msx2hdmi_v9990 #(
     end
     wire [9:0] y0_eff = y0_valid ? y0 : out_line;
     wire [9:0] rel    = out_line - y0_eff;      // linea nativa relativa
-    wire [8:0] cap_lines = (reso == 3'd4) ? 9'd400 : NATIVE_LINES[8:0];   // B5: 400 lineas (29/10/2026)
+    wire [8:0] cap_lines = (reso == 3'd5) ? 9'd480 : (reso == 3'd4) ? 9'd400 : NATIVE_LINES[8:0];   // B5: 400 lineas (29/10/2026), B6: 480 (28/11/2026)
     wire cap_ok = frame_started && de_q &&
                   (rel < {1'b0, cap_lines}) &&
                   (x_cnt < RING_W);
@@ -336,12 +338,13 @@ module msx2hdmi_v9990 #(
             3'd2:    begin xinc = 2'd1; xthr = 2'd2; xstart = 11'd72; xstop = 11'd1208; end   // B3 568 x2
             3'd3:    begin xinc = 2'd2; xthr = 2'd3; xstart = 11'd64; xstop = 11'd1216; end   // B4 768 x1.5
             3'd4:    begin xinc = 2'd1; xthr = 2'd2; xstart = 11'd0;  xstop = 11'd1280; end   // B5 640 x2, los 1280 enteros (29/10/2026)
+            3'd5:    begin xinc = 2'd1; xthr = 2'd2; xstart = 11'd0;  xstop = 11'd1280; end   // B6 640 x2, igual (28/11/2026)
             3'd6:    begin xinc = 2'd1; xthr = 2'd1; xstart = 11'd72; xstop = 11'd1208; end   // B7 1136 x1 (28/10/2026)
             default: begin xinc = 2'd1; xthr = 2'd0; xstart = 11'd72; xstop = 11'd1208; end   // B1 284 x4 (xthr 0 = 4, ver abajo)
         endcase
         ystart = (reso_x == 3'd4) ? 10'd60  : 10'd0;
         ystop  = (reso_x == 3'd4) ? 10'd660 : 10'd720;
-        yadd   = (cur_il || reso_x == 3'd4) ? 11'd480 : 11'd240;
+        yadd   = (cur_il || reso_x == 3'd4 || reso_x == 3'd5) ? 11'd480 : 11'd240;   // B6: 480 x1,5 = las 720 enteras
     end
     reg [10:0] xx   = 11'd0;
     reg [2:0]  xcnt = 3'd0;

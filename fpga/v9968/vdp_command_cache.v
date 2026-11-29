@@ -59,7 +59,7 @@ module vdp_command_cache (
 	input				clk,
 	input				start,						//	1 clock pulse
 	//	VDP command interface
-	input		[17:0]	cache_vram_address,
+	input		[21:0]	cache_vram_address,
 	input				cache_vram_valid,
 	output				cache_vram_ready,
 	input				cache_vram_write,
@@ -69,7 +69,7 @@ module vdp_command_cache (
 	input				cache_flush_start,
 	output				cache_flush_end,
 	//	VRAM interface
-	output		[17:0]	command_vram_address,
+	output		[21:0]	command_vram_address,
 	output				command_vram_valid,
 	input				command_vram_ready,
 	output				command_vram_write,
@@ -78,25 +78,25 @@ module vdp_command_cache (
 	input		[31:0]	command_vram_rdata,
 	input				command_vram_rdata_en
 );
-	reg		[17:2]	ff_cache0_address;
+	reg		[21:2]	ff_cache0_address;
 	reg		[31:0]	ff_cache0_data;
 	reg				ff_cache0_data_en;
 	reg		[3:0]	ff_cache0_data_mask;
 	reg				ff_cache0_already_read;
 	wire			w_cache0_hit;
-	reg		[17:2]	ff_cache1_address;
+	reg		[21:2]	ff_cache1_address;
 	reg		[31:0]	ff_cache1_data;
 	reg				ff_cache1_data_en;
 	reg		[3:0]	ff_cache1_data_mask;
 	reg				ff_cache1_already_read;
 	wire			w_cache1_hit;
-	reg		[17:2]	ff_cache2_address;
+	reg		[21:2]	ff_cache2_address;
 	reg		[31:0]	ff_cache2_data;
 	reg				ff_cache2_data_en;
 	reg		[3:0]	ff_cache2_data_mask;
 	reg				ff_cache2_already_read;
 	wire			w_cache2_hit;
-	reg		[17:2]	ff_cache3_address;
+	reg		[21:2]	ff_cache3_address;
 	reg		[31:0]	ff_cache3_data;
 	reg				ff_cache3_data_en;
 	reg		[3:0]	ff_cache3_data_mask;
@@ -106,7 +106,7 @@ module vdp_command_cache (
 	reg		[7:0]	ff_cache_vram_rdata;
 	reg				ff_cache_vram_rdata_en;
 	reg				ff_vram_valid;
-	reg		[17:2]	ff_vram_address;
+	reg		[21:2]	ff_vram_address;
 	reg				ff_vram_write;				//	0: read, 1: write
 	reg		[31:0]	ff_vram_wdata;
 	reg		[3:0]	ff_vram_data_mask;
@@ -123,10 +123,10 @@ module vdp_command_cache (
 	wire			w_read_accept;
 	wire	[1:0]	w_read_pending_next;
 
-	assign w_cache0_hit		= ff_cache0_data_en && (ff_cache0_address == cache_vram_address[17:2]);
-	assign w_cache1_hit		= ff_cache1_data_en && (ff_cache1_address == cache_vram_address[17:2]);
-	assign w_cache2_hit		= ff_cache2_data_en && (ff_cache2_address == cache_vram_address[17:2]);
-	assign w_cache3_hit		= ff_cache3_data_en && (ff_cache3_address == cache_vram_address[17:2]);
+	assign w_cache0_hit		= ff_cache0_data_en && (ff_cache0_address == cache_vram_address[21:2]);
+	assign w_cache1_hit		= ff_cache1_data_en && (ff_cache1_address == cache_vram_address[21:2]);
+	assign w_cache2_hit		= ff_cache2_data_en && (ff_cache2_address == cache_vram_address[21:2]);
+	assign w_cache3_hit		= ff_cache3_data_en && (ff_cache3_address == cache_vram_address[21:2]);
 	assign cache_flush_end	= (ff_flush_state == 3'd1) ? ~ff_vram_valid: 1'b0;
 
 	//	FIX ABORTO: hay palabras de ESCRITURA aun no emitidas a VRAM
@@ -138,28 +138,28 @@ module vdp_command_cache (
 
 	always @( posedge clk ) begin
 		if( !reset_n ) begin
-			ff_cache0_address		<= 16'd0;
+			ff_cache0_address		<= 20'd0;
 			ff_cache0_data			<= 32'd0;
 			ff_cache0_data_en		<= 1'b0;
 			ff_cache0_data_mask		<= 4'b1111;
 			ff_cache0_already_read	<= 1'b0;
-			ff_cache1_address		<= 16'd0;
+			ff_cache1_address		<= 20'd0;
 			ff_cache1_data			<= 32'd0;
 			ff_cache1_data_en		<= 1'b0;
 			ff_cache1_data_mask		<= 4'b1111;
 			ff_cache1_already_read	<= 1'b0;
-			ff_cache2_address		<= 16'd0;
+			ff_cache2_address		<= 20'd0;
 			ff_cache2_data			<= 32'd0;
 			ff_cache2_data_en		<= 1'b0;
 			ff_cache2_data_mask		<= 4'b1111;
 			ff_cache2_already_read	<= 1'b0;
-			ff_cache3_address		<= 16'd0;
+			ff_cache3_address		<= 20'd0;
 			ff_cache3_data			<= 32'd0;
 			ff_cache3_data_en		<= 1'b0;
 			ff_cache3_data_mask		<= 4'b1111;
 			ff_cache3_already_read	<= 1'b0;
 			ff_update_target		<= 2'd0;
-			ff_vram_address			<= 16'd0;
+			ff_vram_address			<= 20'd0;
 			ff_vram_valid			<= 1'b0;
 			ff_vram_write			<= 1'b0;
 			ff_vram_wdata			<= 32'd0;
@@ -375,7 +375,7 @@ module vdp_command_cache (
 					else begin
 						//	cache#0 の中に必要なデータが存在しない場合（歯抜けで書き込んだだけで、その抜けてる部分のリードだった場合）
 						//	対象のデータをリードする
-						ff_vram_address		<= cache_vram_address[17:2];
+						ff_vram_address		<= cache_vram_address[21:2];
 						ff_vram_valid		<= 1'b1;
 						ff_vram_data_mask	<= 4'b1111;
 						ff_update_target	<= 2'd0;
@@ -398,7 +398,7 @@ module vdp_command_cache (
 					else begin
 						//	cache#1 の中に必要なデータが存在しない場合（歯抜けで書き込んだだけで、その抜けてる部分のリードだった場合）
 						//	対象のデータをリードする
-						ff_vram_address		<= cache_vram_address[17:2];
+						ff_vram_address		<= cache_vram_address[21:2];
 						ff_vram_valid		<= 1'b1;
 						ff_vram_data_mask	<= 4'b1111;
 						ff_update_target	<= 2'd1;
@@ -421,7 +421,7 @@ module vdp_command_cache (
 					else begin
 						//	cache#2 の中に必要なデータが存在しない場合（歯抜けで書き込んだだけで、その抜けてる部分のリードだった場合）
 						//	対象のデータをリードする
-						ff_vram_address		<= cache_vram_address[17:2];
+						ff_vram_address		<= cache_vram_address[21:2];
 						ff_vram_valid		<= 1'b1;
 						ff_vram_data_mask	<= 4'b1111;
 						ff_update_target	<= 2'd2;
@@ -444,7 +444,7 @@ module vdp_command_cache (
 					else begin
 						//	cache#3 の中に必要なデータが存在しない場合（歯抜けで書き込んだだけで、その抜けてる部分のリードだった場合）
 						//	対象のデータをリードする
-						ff_vram_address		<= cache_vram_address[17:2];
+						ff_vram_address		<= cache_vram_address[21:2];
 						ff_vram_valid		<= 1'b1;
 						ff_vram_data_mask	<= 4'b1111;
 						ff_update_target	<= 2'd3;
@@ -467,11 +467,11 @@ module vdp_command_cache (
 							ff_cache0_data_mask			<= 4'b1111;
 							ff_busy						<= 1'b1;
 							ff_after_read				<= 1'b1;
-							ff_cache0_address			<= cache_vram_address[17:2];
+							ff_cache0_address			<= cache_vram_address[21:2];
 						end
 						else begin
 							//	書きかけのデータが存在しない場合は欲しいデータを読みに行く
-							ff_vram_address				<= cache_vram_address[17:2];
+							ff_vram_address				<= cache_vram_address[21:2];
 							ff_vram_valid				<= 1'b1;
 							ff_vram_write				<= 1'b0;
 							ff_vram_data_mask			<= 4'b1111;
@@ -489,11 +489,11 @@ module vdp_command_cache (
 							ff_cache1_data_mask			<= 4'b1111;
 							ff_busy						<= 1'b1;
 							ff_after_read				<= 1'b1;
-							ff_cache1_address			<= cache_vram_address[17:2];
+							ff_cache1_address			<= cache_vram_address[21:2];
 						end
 						else begin
 							//	書きかけのデータが存在しない場合は欲しいデータを読みに行く
-							ff_vram_address				<= cache_vram_address[17:2];
+							ff_vram_address				<= cache_vram_address[21:2];
 							ff_vram_valid				<= 1'b1;
 							ff_vram_write				<= 1'b0;
 							ff_vram_data_mask			<= 4'b1111;
@@ -511,11 +511,11 @@ module vdp_command_cache (
 							ff_cache2_data_mask			<= 4'b1111;
 							ff_busy						<= 1'b1;
 							ff_after_read				<= 1'b1;
-							ff_cache2_address			<= cache_vram_address[17:2];
+							ff_cache2_address			<= cache_vram_address[21:2];
 						end
 						else begin
 							//	書きかけのデータが存在しない場合は欲しいデータを読みに行く
-							ff_vram_address				<= cache_vram_address[17:2];
+							ff_vram_address				<= cache_vram_address[21:2];
 							ff_vram_valid				<= 1'b1;
 							ff_vram_write				<= 1'b0;
 							ff_vram_data_mask			<= 4'b1111;
@@ -533,11 +533,11 @@ module vdp_command_cache (
 							ff_cache3_data_mask			<= 4'b1111;
 							ff_busy						<= 1'b1;
 							ff_after_read				<= 1'b1;
-							ff_cache3_address			<= cache_vram_address[17:2];
+							ff_cache3_address			<= cache_vram_address[21:2];
 						end
 						else begin
 							//	書きかけのデータが存在しない場合は欲しいデータを読みに行く
-							ff_vram_address				<= cache_vram_address[17:2];
+							ff_vram_address				<= cache_vram_address[21:2];
 							ff_vram_valid				<= 1'b1;
 							ff_vram_write				<= 1'b0;
 							ff_vram_data_mask			<= 4'b1111;
@@ -601,7 +601,7 @@ module vdp_command_cache (
 						ff_vram_write			<= 1'b1;
 						ff_vram_wdata			<= ff_cache0_data;
 						ff_vram_data_mask		<= ff_cache0_data_mask;
-						ff_cache0_address		<= cache_vram_address[17:2];
+						ff_cache0_address		<= cache_vram_address[21:2];
 						ff_cache0_already_read	<= 1'b0;
 						case( cache_vram_address[1:0] )
 						2'd0:	begin ff_cache0_data_mask <= 4'b1110; ff_cache0_data[ 7: 0] <= cache_vram_wdata; end
@@ -623,7 +623,7 @@ module vdp_command_cache (
 						ff_vram_write			<= 1'b1;
 						ff_vram_wdata			<= ff_cache1_data;
 						ff_vram_data_mask		<= ff_cache1_data_mask;
-						ff_cache1_address		<= cache_vram_address[17:2];
+						ff_cache1_address		<= cache_vram_address[21:2];
 						ff_cache1_already_read	<= 1'b0;
 						case( cache_vram_address[1:0] )
 						2'd0:	begin ff_cache1_data_mask <= 4'b1110; ff_cache1_data[ 7: 0] <= cache_vram_wdata; end
@@ -645,7 +645,7 @@ module vdp_command_cache (
 						ff_vram_write			<= 1'b1;
 						ff_vram_wdata			<= ff_cache2_data;
 						ff_vram_data_mask		<= ff_cache2_data_mask;
-						ff_cache2_address		<= cache_vram_address[17:2];
+						ff_cache2_address		<= cache_vram_address[21:2];
 						ff_cache2_already_read	<= 1'b0;
 						case( cache_vram_address[1:0] )
 						2'd0:	begin ff_cache2_data_mask <= 4'b1110; ff_cache2_data[ 7: 0] <= cache_vram_wdata; end
@@ -667,7 +667,7 @@ module vdp_command_cache (
 						ff_vram_write			<= 1'b1;
 						ff_vram_wdata			<= ff_cache3_data;
 						ff_vram_data_mask		<= ff_cache3_data_mask;
-						ff_cache3_address		<= cache_vram_address[17:2];
+						ff_cache3_address		<= cache_vram_address[21:2];
 						ff_cache3_already_read	<= 1'b0;
 						case( cache_vram_address[1:0] )
 						2'd0:	begin ff_cache3_data_mask <= 4'b1110; ff_cache3_data[ 7: 0] <= cache_vram_wdata; end
@@ -681,7 +681,7 @@ module vdp_command_cache (
 				end
 				else if( !ff_cache0_data_en ) begin
 					//	Miss hit, and update cache0.
-					ff_cache0_address		<= cache_vram_address[17:2];
+					ff_cache0_address		<= cache_vram_address[21:2];
 					ff_cache0_already_read	<= 1'b0;
 					ff_cache0_data_en		<= 1'b1;
 					case( cache_vram_address[1:0] )
@@ -693,7 +693,7 @@ module vdp_command_cache (
 				end
 				else if( !ff_cache1_data_en ) begin
 					//	Miss hit, and update cache0.
-					ff_cache1_address		<= cache_vram_address[17:2];
+					ff_cache1_address		<= cache_vram_address[21:2];
 					ff_cache1_already_read	<= 1'b0;
 					ff_cache1_data_en		<= 1'b1;
 					case( cache_vram_address[1:0] )
@@ -705,7 +705,7 @@ module vdp_command_cache (
 				end
 				else if( !ff_cache2_data_en ) begin
 					//	Miss hit, and update cache0.
-					ff_cache2_address		<= cache_vram_address[17:2];
+					ff_cache2_address		<= cache_vram_address[21:2];
 					ff_cache2_already_read	<= 1'b0;
 					ff_cache2_data_en		<= 1'b1;
 					case( cache_vram_address[1:0] )
@@ -717,7 +717,7 @@ module vdp_command_cache (
 				end
 				else begin	//	if( ff_cache3_data_en ) begin
 					//	Miss hit, and update cache0.
-					ff_cache3_address		<= cache_vram_address[17:2];
+					ff_cache3_address		<= cache_vram_address[21:2];
 					ff_cache3_already_read	<= 1'b0;
 					ff_cache3_data_en		<= 1'b1;
 					case( cache_vram_address[1:0] )
