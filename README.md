@@ -43,6 +43,41 @@ This repository holds the core (`fpga/`) and the companion (`fpga/zynq/arm/`) of
 
 The boot menu: RETURN launches, ESC boots MSX-DOS/Nextor, **S** Settings, **W** WiFi, **F** File-Hunter, **H** help. Holding **S** during the logo opens Settings even with the menu turned off.
 
+## The profiles
+
+The MSXimus Z boots into the **Normal** profile (*Standard* in the English menus). The other six turn the board into another machine: download them with **F12 → P → S** to the microSD in TF1 and load them from the profiles page (**F12 → P**).
+
+| Profile | Identifier | What it is | What it adds to Standard | What it loses |
+|---|:---:|---|---|---|
+| **Standard** | – | The usual MSX2+. It comes in the `BOOT.bin` | – | – |
+| **Music** | `MUSICA` | Standard with more sound chips | YM2151 (Yamaha SFG-01/05) and SN76489 (Franky and PlaySoniq) | geo3d |
+| **Dual** | `DUAL` | Two MSX2+ machines at once, each in its own window. *Proof of concept* | A second machine (B), with its own Z80, V9968, PSG and cartridge | geo3d, OPL4 (MoonSound), MIDI, the 4 MB of VRAM and fast tape loading |
+| **Turbo R** | `TR` | An MSX turbo R | R800 as well as the Z80, and the turbo R PCM | V9990 and its desktop, geo3d, MSX-Audio and fast tape loading |
+| **Turbo R V9990** | `TRV` | The Turbo R, with a V9990 | R800, PCM and a 16 MB megaram (large NEO-16 ROMs) | geo3d, MSX-Audio and fast tape loading |
+| **ZX Spectrum** | `ZX` | A 48K / 128K Spectrum ([chapter 13](docs/manual/13-perfil-zx.md), in Spanish) | `.TAP` and `.TZX` tapes, AY chip and Kempston joystick | Everything MSX |
+| **Amstrad CPC** | `CPC` | A CPC 6128 ([chapter 14](docs/manual/14-perfil-cpc.md), in Spanish). *Not tested on the board* | `.DSK` disks, `.CDT` tapes and two joysticks | Everything MSX |
+
+The five MSX profiles, piece by piece:
+
+| | Standard | Music | Dual | Turbo R | Turbo R V9990 |
+|---|:---:|:---:|:---:|:---:|:---:|
+| **CPU** | Z80 | Z80 | Z80 + Z80 | R800 + Z80 | R800 + Z80 |
+| **V9968** | ✅ | ✅ | ✅ (one per machine) | ✅ | ✅ |
+| **V9968 VRAM** | 4 MB | 4 MB | 256 KB | 4 MB | 4 MB |
+| **V9990 and desktop** (keys V and B) | ✅ | ✅ | ✅ | – | ✅ |
+| **geo3d** | ✅ | – | – | – | – |
+| **PSG, SCC and MSX-MUSIC** | ✅ | ✅ | ✅ (on B, PSG only) | ✅ | ✅ |
+| **MSX-Audio** (Y8950) | ✅ | ✅ | ✅ (A only) | – | – |
+| **MoonSound** (OPL4) | ✅ | ✅ | – | ✅ | ✅ |
+| **YM2151 and SN76489** | – | ✅ | – | – | – |
+| **Turbo R PCM** | – | – | – | ✅ | ✅ |
+| **Internal MIDI** | ✅ | ✅ | – | ✅ | ✅ |
+| **Megaram** | 8 MB | 8 MB | 8 MB (on B, ROMs up to 2 MB) | 8 MB | 16 MB |
+| **Fast tape loading** | ✅ | ✅ | – | – | – |
+| **Nextor** | 2.1.4 or 3, depending on the variant | same as Standard | same as Standard (on B, 2.1.4) | always 3 | always 3 |
+
+The 2 MB of mapped RAM, the microSD, the network, the keyboard, the joypads and the USB mouse are the same in all five (in Dual, those of machine A). With Turbo R and Turbo R V9990 the TF2 card must carry the Nextor 3 `NEXTOR.SYS`.
+
 ## In pictures
 
 Captures of the board's HDMI output, running Z1.4.9.
