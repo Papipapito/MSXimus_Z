@@ -1145,3 +1145,27 @@ vdp_cpu_interface.v, ff_inc_rd: con la pre-lectura _149 (propia del MSXimus) el 
 direccion de lectura y la escritura, que pre-incrementa, caia en A+2. El original de HRA! no pre-lee y acierta; el
 V9938/TMS9918 (openMSX VDP.cc) es post-incremento. Ahora un incremento de LECTURA avanza siempre y deja noinc = 1.
 Ademas w_rdata_ok: un vram_rdata_en sin lectura pendiente no mueve la direccion. Banco: tools/v9968_sim/tb_rescate.sv.
+
+################################################################################
+[29/11/2026] UPSTREAM DE HRA: V9968_Cartridge a568c1b (v0.99.11) -> 37cd8fc (v0.99.14). Orden de Albert: "porta los tres"
+(Z1.5.4 beta). Solo en la Zynq por ahora; el 60K y el 138K siguen en v0.99.10.
+################################################################################
+Metodo: fusion a 3 bandas (git merge-file: base = HRA a568c1b, nuestro = el de la Zynq Z1.5.3, suyo = HRA 37cd8fc).
+vdp_command.v sin conflictos; vdp_cpu_interface.v con 2, resueltos tomando el bloque de banderas F/FH/CE de HRA.
+PORTADO:
+  d8850fd (v0.99.12) vdp_cpu_interface.v: con IE1=1 la FH pendiente ya no la borra el VSYNC/intr_frame (se perdia la de las
+           ultimas lineas visibles, Y=190/210); con IE1=0 si, y R#0/R#19 la siguen borrando (ZANAC EX, Space Manbow). La
+           interrupcion nueva gana al ACK del mismo ciclo (lectura de S#0/S#1, puerto #4) y S#0/S#1 devuelven F/FH en vivo.
+  2a84acf (v0.99.13) + 37cd8fc (v0.99.14) vdp_command.v: los registros al acabar un comando como el V9958 (tabla 4.7; HRA:
+           vdp_command_broken_registers.md): ff_ny cuenta hacia abajo y NY acaba con las lineas que faltan (0 al acabar,
+           NY0-N si corta un borde); STOP deja las del comando cortado; LMCM avanza SY/NY tambien en el ultimo byte; POINT deja
+           el color en CLR (ff_color); LRMM deja SY (reg_sy0); LFMM y LFMC dejan NY0, DY0 y DX en el caracter siguiente
+           (ff_lfmm_dx).
+QUEDA NUESTRO (todo lo de las secciones anteriores): cache interna, cola CPU->R#44 y TR = 1 en reposo (LMCM baja TR al
+  arrancar), mitades de NX en geo3d, fallback de geo3d con w_ny_end_value, pre-lectura _149.
+Bancos (29/11): tb de interrupciones de HRA (test_vdp_line_interrupt) PASS; su test_vdp_command adaptado a la cache interna
+  (scratchpad, no versionado): estados finales nuevos PASS, sus 2 casos de LMCM fallan igual con el RTL viejo (TR = 1 en
+  reposo). Los de la Zynq: lmcm, cmdcache, cmdghost 15/15 (el tb pone FF en el punto del POINT: ahora deja su color en CLR),
+  geo_abort 420/420, geo3d_hmmv (NY = 0 tras el HMMV nativo, como el tb de HRA), svp_hra, port1_latch, vram4mb y manbow.
+  Sin probar en placa. Programas de HRA para la placa: VDPCHK.COM (874), VDPREG.COM (606), VDPINT.COM.
+================================================================================

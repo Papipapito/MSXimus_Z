@@ -48,7 +48,10 @@ module T9990_COLOR_DECODE (
     input wire [9:0]        HCNT,
 
     input wire [15:0]       IN,
-    output reg [15:0]       OUT
+    output reg [15:0]       OUT,
+    // V9990B6 (12/12/2026): YS del punto de color directo, alineado con OUT (solo BD8: el byte 0, "Ys at ALL 0"
+    // en el manual; openMSX palette256[0] transparente al superponer). Va a T9990_SELECTOR.OUT_YS.
+    output reg              YS
 );
     wire [1:0] INDEX = HCNT[1:0];
 
@@ -109,13 +112,14 @@ module T9990_COLOR_DECODE (
     always_ff @(posedge CLK or negedge RESET_n) begin
         if(!RESET_n) begin
             OUT <= 16'b1_00000_00000_00000;
+            YS <= 0;
         end
 
         //
         // YUV / YJK: el bitmap (T9990_BITMAP) ya entrega el color RGB decodificado (tnCart #31)
         //
         else if(REG.PLTM == T9990_REG::PLTM_YUV || REG.PLTM == T9990_REG::PLTM_YJK) begin
-            if(DCLK_EN) OUT <= { 1'b0, bd8 };    // con el mismo retardo que BD8
+            if(DCLK_EN) begin OUT <= { 1'b0, bd8 }; YS <= 0; end    // con el mismo retardo que BD8
         end
 
         //
@@ -124,19 +128,28 @@ module T9990_COLOR_DECODE (
         else if(REG.CLRM == T9990_REG::CLRM_16BPP) begin
             // YS (bit 15) solo cuenta al superponer video externo; sin el, el pixel se ve igual
             // (openMSX rasterBD16 sin superimpose enmascara el bit). MSXimus Z 22/09/2026.
-            if(DCLK_EN) OUT <= { 1'b0, bd16 };
+            if(DCLK_EN) begin OUT <= { 1'b0, bd16 }; YS <= 0; end
         end
 
         //
         // BD8
         //
+        // V9990B6 (12/12/2026): en BD8 (PLTM = 01) el byte 0 es negro y opaco (manual: G R B a 0; openMSX
+        // rasterBD8 palette256[0]); antes iba "transparente" (bit 15 = 1) y salia el color de fondo (R#15). Con
+        // YSE (superposicion) es el punto transparente al video externo ("Ys at ALL 0"): YS = 1. BP6 (PLTM = 00)
+        // tambien pasa por aqui, con CLR = 0 en sus puntos de paleta: sigue como antes (transparente, sin YS),
+        // para que donde la paleta vaya transparente salga el fondo y no negro. Como en MSX-V9990-WonderTang 0.5
+        // de Angel Rodriguez Prada (BSD-3), que lo pone negro; el YS y lo de BP6 son de aqui.
         else if(REG.CLRM == T9990_REG::CLRM_8BPP) begin
-            if(DCLK_EN) OUT <= {
-                                bd8[7:0] == 0 ? 1'b1 : 1'b0,
-                                bd8[7:5], bd8[7:6],
-                                bd8[4:2], bd8[4:3],
-                                bd8[1:0], bd8[1:0], bd8[1] | bd8[0]
-                            };
+            if(DCLK_EN) begin
+                OUT <= {
+                    (REG.PLTM == T9990_REG::PLTM_PALETTE) && (bd8[7:0] == 0),
+                    bd8[7:5], bd8[7:6],
+                    bd8[4:2], bd8[4:3],
+                    bd8[1:0], bd8[1:0], bd8[1] | bd8[0]
+                };
+                YS <= (REG.PLTM == T9990_REG::PLTM_256) && (bd8[7:0] == 0);
+            end
         end
 
         //
@@ -147,7 +160,7 @@ module T9990_COLOR_DECODE (
         // con el bit 15 a 0: los puntos de color 0 (y los que el PRI retrasado marca) salian con ese color
         // viejo (naranja/rojo/blanco en placa segun el modo anterior) y el texto fino se comia a trozos.
         else begin
-            if(DCLK_EN) OUT <= 16'b1_00000_00000_00000;
+            if(DCLK_EN) begin OUT <= 16'b1_00000_00000_00000; YS <= 0; end
         end
     end
 endmodule

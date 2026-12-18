@@ -289,6 +289,13 @@ module TINY9990_PATTERN_GEN #(
     /***************************************************************
      * ドット出力
      ***************************************************************/
+    // P2 con dos paletas: los bytes pares del patron (2 puntos cada uno) van con la paleta A (PLT[1:0]) y los
+    // impares con la B (PLT[3:2]), como openMSX (V9990P2Converter: address & 1) y el manual. El bufer se carga
+    // con HCNT[4:0] = 31, asi que el punto que sale en cada DCLK_EN es el HCNT[4:0] del bufer (alineado al
+    // caracter; el scroll fino va despues) y su byte, HCNT[4:1]. De MSX-V9990-WonderTang 0.5 de Angel
+    // Rodriguez Prada (BSD-3), probado en su placa.
+    wire [1:0] pa_plt = P2 ? (HCNT[1] ? REG.PLT[3:2] : REG.PLT[1:0]) : (IS_B ? REG.PLT[3:2] : REG.PLT[1:0]);
+
 `ifdef T9990_PATTERN_BUFFER_USE_DPB
     wire [127:0] pattern_out;
     wire [127:0] pattern_in = START                          ? 0 :
@@ -311,7 +318,7 @@ module TINY9990_PATTERN_GEN #(
     always_ff @(posedge CLK or negedge RESET_n) begin
         if(!RESET_n)                           PA <= 0;
         else if(!DISABLE && !START && DCLK_EN) PA <= {
-                                                        (IS_B ? REG.PLT[3:2] : REG.PLT[1:0]),   // ToDo: P2モードの時に X 座標でパレットを変える(PAとPBを交互に動作)
+                                                        pa_plt,
                                                         pattern_out[127:124]
                                                     };
     end
@@ -319,7 +326,7 @@ module TINY9990_PATTERN_GEN #(
     always_ff @(posedge CLK or negedge RESET_n) begin
         if(!RESET_n)                           PRI <= 2'b01;
         else if(!DISABLE && !START && DCLK_EN) PRI <= {
-                                                        (HCNT[9:6] > (REG.PRX == 0 ? 4'd4 : REG.PRX)) || (VCNT[8:6] > (REG.PRY == 0 ? 3'd4 : REG.PRY)) ^ IS_B,
+                                                        IS_B,   // R#27: en T9990_PRIORITY
                                                         (pattern_out[127:124] == 0)
                                                     };
     end
@@ -338,8 +345,12 @@ module TINY9990_PATTERN_GEN #(
         end
         else if(DCLK_EN) begin
             // 出力
-            PA <= {(IS_B ? REG.PLT[3:2] : REG.PLT[1:0]), pattern[127:124]};   // ToDo: P2モードの時に X 座標でパレットを変える(PAとPBを交互に動作)
-            PRI[1] <= (HCNT[9:6] > (REG.PRX == 0 ? 4'd4 : REG.PRX)) || (VCNT[8:6] > (REG.PRY == 0 ? 3'd4 : REG.PRY)) ^ IS_B;
+            PA <= {pa_plt, pattern[127:124]};
+            // A delante (PRI[1] = 0) y B detras (1); R#27 (solo P1) lo aplica T9990_PRIORITY con la X y la Y de
+            // pantalla. Aqui fallaba: precedencia de ^ y ||, '>' en vez de '>=' (la frontera 64 puntos/lineas mas
+            // alla), la X de antes del bufer de scroll fino, y en P2 con R#27 = 0 la capa pasaba a "detras" desde
+            // HCNT 320 (los sprites con PR = 1 salian encima del patron en el lado derecho).
+            PRI[1] <= IS_B;
             PRI[0] <= (pattern[127:124] == 0);
 
             // 次のパターンを準備

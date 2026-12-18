@@ -59,7 +59,7 @@ Es el *tiny9990* de buppu3 (BSD-3), en los puertos 60h-6Fh. Lo que ve el softwar
 
 En 212 líneas el V9990 tiene un borde negro arriba y abajo (unas 42 líneas de salida arriba y 43 abajo): es el del chip, y no se recorta.
 
-Para ver todos los modos del V9990 uno a uno está **V99MODOS.COM** (en la carpeta `tools/msx/v99modos` del repositorio y junto a la beta Z1.5.3; se copia a la tarjeta y se lanza desde MSX-DOS o Nextor). Son 29 pantallas: B1, B2 y B3 a 2, 4, 8 y 16 bpp (con BD8, y YJK y YUV en B1), B4 a B7 a 2 y 4 bpp (lo que tiene el chip), B3 entrelazado, B1 a 50 Hz, P1 y P2. Cada pantalla lleva escritos el modo, la resolución y los colores, una rejilla con todos los colores que puede enseñar y un marco de un punto pegado a los cuatro bordes: si se ve el marco entero, la resolución sale entera. Cualquier tecla pasa al siguiente modo, cursor izquierda vuelve al anterior y ESC sale. Al salir, el V9990 queda apagado y la HDMI vuelve sola al V9968 (en la Z1.5.2 y antes, con Pausa).
+Para ver todos los modos del V9990 uno a uno está **V99MODOS.COM** (en la carpeta `tools/msx/v99modos` del repositorio y en la release de GitHub; se copia a la tarjeta y se lanza desde MSX-DOS o Nextor). Son 29 pantallas: B1, B2 y B3 a 2, 4, 8 y 16 bpp (con BD8, y YJK y YUV en B1), B4 a B7 a 2 y 4 bpp (lo que tiene el chip), B3 entrelazado, B1 a 50 Hz, P1 y P2. Cada pantalla lleva escritos el modo, la resolución y los colores, una rejilla con todos los colores que puede enseñar y un marco de un punto pegado a los cuatro bordes: si se ve el marco entero, la resolución sale entera. Cualquier tecla pasa al siguiente modo, cursor izquierda vuelve al anterior y ESC sale. Al salir, el V9990 queda apagado y la HDMI vuelve sola al V9968 (en la Z1.5.2 y antes, con Pausa).
 
 Todos los modos salen por la HDMI. B5 (640 × 400) y B6 (640 × 480) se ven a ×2 en horizontal y ×1,5 en vertical: B5 en una franja de 600 líneas centrada, y B6 ocupa la pantalla entera, de 1280 × 720. B6 va con el reloj de 21 MHz en lugar del de 25 MHz del chip y el cuadro sigue saliendo a 60 Hz, aunque con menos líneas de borrado que en el chip (492 en vez de 525).
 
@@ -81,7 +81,7 @@ El V9968 y el V9990 salen por una sola HDMI y el panel F12 se dibuja encima de e
 
 | Bloque | Qué dice |
 |---|---|
-| Cabecera | `MSXimus Z` y la versión instalada (por ejemplo `Z1.5.3`) |
+| Cabecera | `MSXimus Z` y la versión instalada (por ejemplo `Z1.5.7`) |
 | Sistema | **Temperatura** del chip (die) y la máxima registrada, en verde por debajo de 60 °C, en amarillo hasta 75 y en rojo por encima; **tensiones** Vint, Vaux y Vbram (alimentaciones internas, leídas por el XADC del Zynq); y el tiempo **encendida** |
 | Tarjeta SD | La de TF2: tamaño en MB y, si los hay, el número de errores; o `sin tarjeta` |
 | USB | Cuántos dispositivos hay y de qué tipo (teclados, ratones, mandos, discos, hubs) |

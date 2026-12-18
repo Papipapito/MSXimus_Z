@@ -111,13 +111,13 @@ wire srch_edge_right = work.srch.edge_left;
     reg [1:0]  XIMM;
     reg [1:0]  SRC_CLRM;
     reg [18:0] SRC_X;
-    reg [18:0] SRC_NX;
+    reg [19:0] SRC_NX;          // 20 bits: BMLL con NA = 0 son 80000h bytes
     reg [11:0] SRC_Y;
     reg [11:0] SRC_NY;
     reg        SRC_DIX;
     reg [1:0]  DST_CLRM;
     reg [18:0] DST_X;
-    reg [18:0] DST_NX;
+    reg [19:0] DST_NX;
     reg [11:0] DST_Y;
     reg [11:0] DST_NY;
     reg        DST_DIX;
@@ -271,6 +271,13 @@ wire srch_edge_right = work.srch.edge_left;
                          (REG.LO[2'b01] ? (~src_data_le &  DST_DATA) : 32'b0) |
                          (REG.LO[2'b10] ? ( src_data_le & ~DST_DATA) : 32'b0) |
                          (REG.LO[2'b11] ? ( src_data_le &  DST_DATA) : 32'b0));
+
+    // TP y WM son independientes (manual p. 53; openMSX: logOp mira el punto de origen ENTERO y despues
+    // escribe con (dst & ~mask) | (new & mask)). Con TP, un punto de origen 0 no se escribe; los demas se
+    // escriben con la mascara (WM y limites de la orden). Antes, con TP se escribia LOGOP sin mascara (bits
+    // con WM = 0 tambien) y la transparencia miraba el origen ya pasado por la mascara. Con WM = FFFFh da lo
+    // mismo que antes. De MSX-V9990-WonderTang 0.5 de Angel Rodriguez Prada (BSD-3).
+    wire [31:0] wr_mask = (LOGOP & bit_mask_le) | (DST_DATA & ~bit_mask_le);
 
     typedef enum logic [5:0] {
         STATE_IDLE,
@@ -506,6 +513,18 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
         //
         else if(START && REG.OP == T9990_REG::CMD_STOP) begin
             state <= STATE_STOP;
+            // STOP sin dejar un acceso a medias (idea de Angel Rodriguez Prada, MSX-V9990-WonderTang 0.5,
+            // BSD-3): si la orden esperaba en un *_WAIT_ACK con OE_n/WE_n a 0, la peticion se quedaba
+            // puesta y el arbitro (T9990_URB_RAM_VC) la repetia sin fin, tambien al arrancar la orden
+            // siguiente (escrituras de mas en la VRAM). openMSX y el manual: STOP no deja accesos.
+            CMD_MEM.OE_n <= 1;
+            CMD_MEM.WE_n <= 1;
+            // Lo mismo con los pulsos del FIFO: si STOP llega en el ciclo en que estaban a 1 (se bajan en el
+            // estado siguiente, que ya no llega), el FIFO seguia metiendo/sacando en reposo y, tras el
+            // FIFO_CLEAR de la orden siguiente, entraban 2-3 entradas viejas: el primer punto salia mal (banco
+            // +B6=1: 7-8 de 160). Esto no lo arregla Angel.
+            ENQUEUE <= 0;
+            DEQUEUE <= 0;
             P2_CPU_TO_VDP.REQ <= 0;
             P2_VDP_TO_CPU.REQ <= 0;
             STATUS.TR <= 0;
@@ -516,6 +535,8 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
         // STOP コマンド: 転送が終了するまで待機
         //
         else if(state == STATE_STOP) begin
+            // (12/12/2026) sin esperar a CMD_MEM.BUSY: con esa espera un R#52 escrito justo despues del STOP se
+            // podia perder (27/120 con el hueco minimo; verificacion_0812, v9990_refutar_01-stop)
             if(!P2_CPU_TO_VDP.ACK && !P2_VDP_TO_CPU.ACK) begin
                 STATUS.CE <= 0;
                 STATUS.CE_intr <= 0;
@@ -541,10 +562,11 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
 
                 // SRC_NX, SRC_NY, DST_NX, DST_NY
                 if(REG.OP == T9990_REG::CMD_BMLL) begin
-                    // 転送バイト数
-                    SRC_NX <= REG.NA;
+                    // 転送バイト数. NA = 0 son 512 KB: manual ("Maximum value is 512K bytes when all 0"), openMSX
+                    // startBMLL y MSX-V9990-WonderTang 0.5 de Angel Rodriguez Prada (BSD-3). Antes no copiaba nada
+                    SRC_NX <= (REG.NA == 0) ? 20'h80000 : {1'b0, REG.NA};
                     SRC_NY <= 1'd1;
-                    DST_NX <= REG.NA;
+                    DST_NX <= (REG.NA == 0) ? 20'h80000 : {1'b0, REG.NA};
                     DST_NY <= 1'd1;
                 end
                 else if(REG.OP == T9990_REG::CMD_POINT || REG.OP == T9990_REG::CMD_PSET || REG.OP == T9990_REG::CMD_ADVN) begin
@@ -567,7 +589,10 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
                     // 転送元アドレス
                     SRC_X <= REG.SA;
                     SRC_Y <= 0;
-                    SRC_DIX <= 0;
+                    // BMLL: con DIX = 1 el origen y el destino bajan una direccion por byte (manual: "with BMLL, both
+                    // X and Y are specified to the same direction"; se mira DIX, como Angel y las notas de la CPCWiki;
+                    // openMSX no lo hace: "TODO DIX DIY?"). CMMM y BMXL, siempre hacia arriba
+                    SRC_DIX <= (REG.OP == T9990_REG::CMD_BMLL) && REG.DIX;
                     src_is_linear <= 1;
                 end
                 else begin
@@ -583,6 +608,16 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
                     // 転送先アドレス
                     DST_X <= REG.DA;
                     DST_Y <= 0;
+                    DST_DIX <= (REG.OP == T9990_REG::CMD_BMLL) && REG.DIX;     // BMLX, siempre hacia arriba
+                end
+                else if(REG.OP == T9990_REG::CMD_LMCM || REG.OP == T9990_REG::CMD_POINT) begin
+                    // V9990B6 (12/12/2026): LMCM y POINT no usan DX ni DIX: el primer punto va en los bits altos del
+                    // byte (manual: LMCM con el formato de LMMC, POINT con el color arriba; openMSX executeLMCM:
+                    // el punto i en la posicion i). Antes el punto iba en la posicion de DX dentro del byte (lo que
+                    // dejara otra orden): a 2/4 bpp, con DX sin alinear, salian bytes mal. Como en
+                    // MSX-V9990-WonderTang 0.5 de Angel Rodriguez Prada (BSD-3).
+                    DST_X <= 0;
+                    DST_Y <= REG.DY;
                     DST_DIX <= 0;
                 end
                 else begin
@@ -1011,8 +1046,8 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
 
             // 座標更新
             if(src_is_linear) begin
-                // 隣へ移動
-                if(!src_is_char) SRC_X <= SRC_X + SRC_POS_COUNT;
+                // 隣へ移動 (BMLL con DIX: hacia abajo; 00000h -> 7FFFFh)
+                if(!src_is_char) SRC_X <= SRC_DIX ? (SRC_X - SRC_POS_COUNT) : (SRC_X + SRC_POS_COUNT);
             end
             else if(src_change_y) begin
                 // 次の行の準備
@@ -1140,54 +1175,54 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
                 // 1ドット毎に 0 と比較してライトデータを作成
                 if(DST_CLRM == T9990_REG::CLRM_2BPP) begin
                     WRT_DATA <= {
-                        (masked_src_data_le[31:30] != 0) ? LOGOP[31:30] : DST_DATA[31:30],
-                        (masked_src_data_le[29:28] != 0) ? LOGOP[29:28] : DST_DATA[29:28],
-                        (masked_src_data_le[27:26] != 0) ? LOGOP[27:26] : DST_DATA[27:26],
-                        (masked_src_data_le[25:24] != 0) ? LOGOP[25:24] : DST_DATA[25:24],
-                        (masked_src_data_le[23:22] != 0) ? LOGOP[23:22] : DST_DATA[23:22],
-                        (masked_src_data_le[21:20] != 0) ? LOGOP[21:20] : DST_DATA[21:20],
-                        (masked_src_data_le[19:18] != 0) ? LOGOP[19:18] : DST_DATA[19:18],
-                        (masked_src_data_le[17:16] != 0) ? LOGOP[17:16] : DST_DATA[17:16],
-                        (masked_src_data_le[15:14] != 0) ? LOGOP[15:14] : DST_DATA[15:14],
-                        (masked_src_data_le[13:12] != 0) ? LOGOP[13:12] : DST_DATA[13:12],
-                        (masked_src_data_le[11:10] != 0) ? LOGOP[11:10] : DST_DATA[11:10],
-                        (masked_src_data_le[ 9: 8] != 0) ? LOGOP[ 9: 8] : DST_DATA[ 9: 8],
-                        (masked_src_data_le[ 7: 6] != 0) ? LOGOP[ 7: 6] : DST_DATA[ 7: 6],
-                        (masked_src_data_le[ 5: 4] != 0) ? LOGOP[ 5: 4] : DST_DATA[ 5: 4],
-                        (masked_src_data_le[ 3: 2] != 0) ? LOGOP[ 3: 2] : DST_DATA[ 3: 2],
-                        (masked_src_data_le[ 1: 0] != 0) ? LOGOP[ 1: 0] : DST_DATA[ 1: 0]
+                        (src_data_le[31:30] != 0) ? wr_mask[31:30] : DST_DATA[31:30],
+                        (src_data_le[29:28] != 0) ? wr_mask[29:28] : DST_DATA[29:28],
+                        (src_data_le[27:26] != 0) ? wr_mask[27:26] : DST_DATA[27:26],
+                        (src_data_le[25:24] != 0) ? wr_mask[25:24] : DST_DATA[25:24],
+                        (src_data_le[23:22] != 0) ? wr_mask[23:22] : DST_DATA[23:22],
+                        (src_data_le[21:20] != 0) ? wr_mask[21:20] : DST_DATA[21:20],
+                        (src_data_le[19:18] != 0) ? wr_mask[19:18] : DST_DATA[19:18],
+                        (src_data_le[17:16] != 0) ? wr_mask[17:16] : DST_DATA[17:16],
+                        (src_data_le[15:14] != 0) ? wr_mask[15:14] : DST_DATA[15:14],
+                        (src_data_le[13:12] != 0) ? wr_mask[13:12] : DST_DATA[13:12],
+                        (src_data_le[11:10] != 0) ? wr_mask[11:10] : DST_DATA[11:10],
+                        (src_data_le[ 9: 8] != 0) ? wr_mask[ 9: 8] : DST_DATA[ 9: 8],
+                        (src_data_le[ 7: 6] != 0) ? wr_mask[ 7: 6] : DST_DATA[ 7: 6],
+                        (src_data_le[ 5: 4] != 0) ? wr_mask[ 5: 4] : DST_DATA[ 5: 4],
+                        (src_data_le[ 3: 2] != 0) ? wr_mask[ 3: 2] : DST_DATA[ 3: 2],
+                        (src_data_le[ 1: 0] != 0) ? wr_mask[ 1: 0] : DST_DATA[ 1: 0]
                     };
                 end
                 else if(DST_CLRM == T9990_REG::CLRM_4BPP) begin
                     WRT_DATA <= {
-                        (masked_src_data_le[31:28] != 0) ? LOGOP[31:28] : DST_DATA[31:28],
-                        (masked_src_data_le[27:24] != 0) ? LOGOP[27:24] : DST_DATA[27:24],
-                        (masked_src_data_le[23:20] != 0) ? LOGOP[23:20] : DST_DATA[23:20],
-                        (masked_src_data_le[19:16] != 0) ? LOGOP[19:16] : DST_DATA[19:16],
-                        (masked_src_data_le[15:12] != 0) ? LOGOP[15:12] : DST_DATA[15:12],
-                        (masked_src_data_le[11: 8] != 0) ? LOGOP[11: 8] : DST_DATA[11: 8],
-                        (masked_src_data_le[ 7: 4] != 0) ? LOGOP[ 7: 4] : DST_DATA[ 7: 4],
-                        (masked_src_data_le[ 3: 0] != 0) ? LOGOP[ 3: 0] : DST_DATA[ 3: 0]
+                        (src_data_le[31:28] != 0) ? wr_mask[31:28] : DST_DATA[31:28],
+                        (src_data_le[27:24] != 0) ? wr_mask[27:24] : DST_DATA[27:24],
+                        (src_data_le[23:20] != 0) ? wr_mask[23:20] : DST_DATA[23:20],
+                        (src_data_le[19:16] != 0) ? wr_mask[19:16] : DST_DATA[19:16],
+                        (src_data_le[15:12] != 0) ? wr_mask[15:12] : DST_DATA[15:12],
+                        (src_data_le[11: 8] != 0) ? wr_mask[11: 8] : DST_DATA[11: 8],
+                        (src_data_le[ 7: 4] != 0) ? wr_mask[ 7: 4] : DST_DATA[ 7: 4],
+                        (src_data_le[ 3: 0] != 0) ? wr_mask[ 3: 0] : DST_DATA[ 3: 0]
                     };
                 end
                 else if(DST_CLRM == T9990_REG::CLRM_8BPP) begin
                     WRT_DATA <= {
-                        (masked_src_data_le[31:24] != 0) ? LOGOP[31:24] : DST_DATA[31:24],
-                        (masked_src_data_le[23:16] != 0) ? LOGOP[23:16] : DST_DATA[23:16],
-                        (masked_src_data_le[15: 8] != 0) ? LOGOP[15: 8] : DST_DATA[15: 8],
-                        (masked_src_data_le[ 7: 0] != 0) ? LOGOP[ 7: 0] : DST_DATA[ 7: 0]
+                        (src_data_le[31:24] != 0) ? wr_mask[31:24] : DST_DATA[31:24],
+                        (src_data_le[23:16] != 0) ? wr_mask[23:16] : DST_DATA[23:16],
+                        (src_data_le[15: 8] != 0) ? wr_mask[15: 8] : DST_DATA[15: 8],
+                        (src_data_le[ 7: 0] != 0) ? wr_mask[ 7: 0] : DST_DATA[ 7: 0]
                     };
                 end
                 else begin
                     WRT_DATA <= {
-                        (masked_src_data_le[31:16] != 0) ? LOGOP[31:16] : DST_DATA[31:16],
-                        (masked_src_data_le[15: 0] != 0) ? LOGOP[15: 0] : DST_DATA[15: 0]
+                        (src_data_le[31:16] != 0) ? wr_mask[31:16] : DST_DATA[31:16],
+                        (src_data_le[15: 0] != 0) ? wr_mask[15: 0] : DST_DATA[15: 0]
                     };
                 end
             end
             else begin
                 // ライトデータを作成
-                WRT_DATA <= (LOGOP & bit_mask_le) | (DST_DATA & ~bit_mask_le);
+                WRT_DATA <= wr_mask;
             end
 
             state <= STATE_DST_WRITE;
@@ -1312,10 +1347,10 @@ localparam state_t STATE_DST_WRITE_CPU_WAIT_BUSY         = STATE_DST_WRITE_WAIT;
 
                 // 座標更新
                 if(dst_is_linear) begin
-                    DST_X <= DST_X + DST_POS_COUNT;
+                    DST_X <= DST_DIX ? (DST_X - DST_POS_COUNT) : (DST_X + DST_POS_COUNT);
                 end
                 else if(dst_change_y) begin
-                    DST_X <= REG.DX;
+                    DST_X <= dst_is_cpu ? 19'd0 : REG.DX;   // V9990B6: LMCM no usa DX (cada fila empieza byte)
                     DST_Y <= REG.DIY ? (DST_Y - 1'd1) : (DST_Y + 1'd1);
                 end
                 else if(dst_change_x) begin
@@ -1535,14 +1570,14 @@ module T9990_BLIT_CALC_COUNT (
     input wire [1:0]    CLRM,
     input wire          DIX,
     input wire [3:0]    OFFSET,
-    input wire [18:0]   REMAIN,
+    input wire [19:0]   REMAIN,         // 20 bits: BMLL con NA = 0 (80000h)
     output reg [4:0]    COUNT
 );
     // 1クロック目
     reg [4:0] remain;
     always_ff @(posedge CLK) begin
         if(IS_POINT) remain <= 5'd1;
-        else         remain <= (REMAIN[18:4] != 0) ? 5'd16 : REMAIN[3:0];
+        else         remain <= (REMAIN[19:4] != 0) ? 5'd16 : REMAIN[3:0];
     end
 
     reg [4:0] count;

@@ -49,13 +49,16 @@ module T9990_SELECTOR (
     input wire [15:0]   IN_BITMAP,
     // MSXimus Z 28/10/2026 (V9991): bit YS de paleta alineado con IN_PALETTE[14:0] (T9990_PALETTE.YS)
     input wire          IN_PAL_YS,
+    // V9990B6 (12/12/2026): YS del punto de color directo, alineado con IN_BITMAP (T9990_COLOR_DECODE.YS)
+    input wire          IN_BIT_YS,
 
     output reg          OUT_HS,
     output reg          OUT_VS,
     output reg [15:0]   OUT,
     // MSXimus Z: transparencia del pixel de OUT para la superposicion (1 = transparente), sin gatear por YSE:
     //   borrado 1; borde y backdrop = bit YS de la entrada BDC; pantalla de paleta = bit YS de su entrada;
-    //   pixel de color directo (BD16/YJK/YUV) = 0 (opaco; el YS por pixel del BD16 queda pendiente).
+    //   pixel de color directo = IN_BIT_YS (BD8: el byte 0; BD16/YJK/YUV: 0, opaco; el YS por pixel del BD16
+    //   queda pendiente).
     output reg          OUT_YS
 );
     always_ff @(posedge CLK or negedge RESET_n) begin
@@ -74,7 +77,7 @@ module T9990_SELECTOR (
         else if(!DE)             OUT_YS <= 1;
         else if(!DA)             OUT_YS <= IN_PAL_YS;
         else if(!IN_PALETTE[15]) OUT_YS <= IN_PAL_YS;
-        else if(!IN_BITMAP[15])  OUT_YS <= 0;
+        else if(!IN_BITMAP[15])  OUT_YS <= IN_BIT_YS;
         else                     OUT_YS <= IN_PAL_YS;
     end
 

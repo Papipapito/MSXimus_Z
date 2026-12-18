@@ -17,6 +17,7 @@ typedef struct {
     u8  ip[4];                            /* 0.0.0.0 = sin red */
     u8  wifi;                             /* rama beta: la IP es la de la S3 (WiFi), no la del cable */
     u8  rat_vel;                          /* 22/11: velocidad del raton USB en octavos (8 = x1; la rueda la cambia; 0 = no se pinta) */
+    u8  jm;                              /* 14/12: mando = 1 joystick MSX, 2 JOYMEGA 3 botones, 3 JOYMEGA 6 botones (tecla J); 0 = no se pinta */
     u8  hz50;                            /* 22/11: las cintas se lanzan a 50 Hz (tecla H; qspi_cfg.c, tape.c) */
     u8  v43;                           /* rama beta: el V9968 a pantalla completa en 4:3 con Scale3x */
     u8  yrw801;                           /* YRW801_* (yrw801.h): suma de comprobacion de la ROM de ondas del OPL4 */

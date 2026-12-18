@@ -1044,7 +1044,16 @@ module vdp_cpu_interface (
 				end
 			end
 			else if( ff_port1 ) begin
-				ff_bus_rdata	<= ff_status_register;
+				//	ACK と同時に返す F/FH は、1クロック前のステータスではなく現在のフラグを使う。
+				if( ff_status_register_pointer == 4'd0 ) begin
+					ff_bus_rdata <= { ff_frame_interrupt, ff_status_register[6] & ~ff_frame_interrupt, ff_status_register[5:0] };
+				end
+				else if( ff_status_register_pointer == 4'd1 ) begin
+					ff_bus_rdata <= { ff_status_register[7:1], ff_line_interrupt };
+				end
+				else begin
+					ff_bus_rdata <= ff_status_register;
+				end
 				ff_bus_rdata_en	<= 1'b1;
 			end
 			else if( ff_port4 ) begin
@@ -1094,34 +1103,32 @@ module vdp_cpu_interface (
 			ff_lock_extregs				<= 1'b1;
 		end
 		else begin
-			//	---- frame (F) ----
+			if( w_write && ff_port4 ) begin
+				ff_lock_extregs <= ff_bus_wdata[7];
+			end
+
 			if( intr_frame ) begin
 				ff_frame_interrupt <= 1'b1;
 			end
-			else if( (w_read  && ff_port1 && ff_status_register_pointer == 4'd0)
-			      || (w_write && ff_port4 && ff_bus_wdata[0] == 1'b1) ) begin
-				//	Clear frame interrupt flag (lectura de S#0 o puerto 4 bit0)
+			else if( (w_read && ff_port1 && ff_status_register_pointer == 4'd0) ||
+			         (w_write && ff_port4 && ff_bus_wdata[0]) ) begin
 				ff_frame_interrupt <= 1'b0;
 			end
 
-			//	---- line (FH) ----
-			if( clear_line_interrupt || intr_frame ) begin
+			//	HRA! v0.99.12 (21/11/2026): IE1=0 の間は VSYNC で古い FH をクリアし、IE1=1 の保留中 FH は ACK まで保持する。
+			//	R#0/R#19 の書き込みでも FH をクリアする (ZANAC EX, Space Manbow)。
+			//	MSXimus: con IE1=1 una FH pedida en las ultimas lineas ya no la borra el VSYNC antes de que la lea la CPU;
+			//	la interrupcion nueva gana al ACK del mismo ciclo (lectura de S#0/S#1 o puerto #4).
+			if( ((clear_line_interrupt || intr_frame) && !ff_line_interrupt_enable) ||
+			    (ff_register_write && (ff_register_num == 6'd0 || ff_register_num == 6'd19)) ) begin
 				ff_line_interrupt <= 1'b0;
 			end
 			else if( intr_line ) begin
 				ff_line_interrupt <= 1'b1;
 			end
-			else if( (w_read  && ff_port1 && ff_status_register_pointer == 4'd1)
-			      || (w_write && ff_port4 && ff_bus_wdata[1] == 1'b1)
-			      || (ff_register_write && (ff_register_num == 6'd0 || ff_register_num == 6'd19)) ) begin
-				//	Clear line interrupt flag (lectura de S#1, puerto 4 bit1,
-				//	o escritura de R#0/R#19)
+			else if( (w_read && ff_port1 && ff_status_register_pointer == 4'd1) ||
+			         (w_write && ff_port4 && ff_bus_wdata[1]) ) begin
 				ff_line_interrupt <= 1'b0;
-			end
-
-			//	---- bloqueo de R#20/R#21 (gen C): bit 7 de cada escritura al puerto #4 ----
-			if( w_write && ff_port4 ) begin
-				ff_lock_extregs <= ff_bus_wdata[7];
 			end
 
 			//	---- fin de comando (CE-int) ----
@@ -1131,7 +1138,7 @@ module vdp_cpu_interface (
 			if( intr_command_end ) begin
 				ff_command_end_interrupt <= 1'b1;
 			end
-			else if( w_write && ff_port4 && ff_bus_wdata[2] == 1'b1 ) begin
+			else if( w_write && ff_port4 && ff_bus_wdata[2] ) begin
 				ff_command_end_interrupt <= 1'b0;
 			end
 		end

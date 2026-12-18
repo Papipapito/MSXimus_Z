@@ -45,6 +45,7 @@ module T9990_BITMAP (
     T9990_REGISTER_IF.VDP   REG,
     input wire [10:0]       SCX,
     input wire [12:0]       SCY,
+    input wire [4:0]        SCYP,       // SCAY[12:8] sin el reinicio de R#17 (SCAY_HI): la pagina para R256/R512
 
     input wire [10:0]       HCNT,       // 11 bits (B7, MSXimus Z 28/10/2026)
     input wire [9:0]        VCNT,       // MSXimus Z 21/10/2026: 10 bits (PAL B0/B2/B4 entrelazado)
@@ -71,7 +72,21 @@ module T9990_BITMAP (
     logic [$bits(PRI)-1:0] PRI_GEN;
     logic [$bits(CLR)-1:0] CLR_GEN;
 
-    wire [10:0] x = DBL ? {SCX[10:5], 5'b00000} : {SCX[10:4], 4'b0000};
+    // V9990B6 (12/12/2026): a 16 bpp en B2 y B3 (DCKM = 1, sin HSCN) SCAX bit 0 no cuenta y la X va de 2 en 2
+    // puntos (manual, R#19-R#20: "When 16bpp is used in B2 and B3 modes, however, bit 0 is ignored"). openMSX
+    // no lo hace (getScrollAX tal cual). Como en MSX-V9990-WonderTang 0.5 de Angel Rodriguez Prada (BSD-3).
+    wire        x_par = REG.CLRM == T9990_REG::CLRM_16BPP && !REG.HSCN && REG.DCKM == 2'd1;
+    wire [10:0] SCXm  = x_par ? {SCX[10:1], 1'b0} : SCX;
+    wire [10:0] x = DBL ? {SCXm[10:5], 5'b00000} : {SCXm[10:4], 4'b0000};
+
+    // R256/R512 (R#18 b6/b7): la pagina que se ve da la vuelta cada 256/512 lineas sin salir de ella (manual
+    // p. 84, "Displayed page is rolled"; openMSX V9990SDLRasterizer::drawBxMode: y = (SCAY & ~mask) +
+    // ((linea + SCAY) & mask)). Antes los bits altos de la direccion iban a 0: siempre la pagina 0, y el
+    // doble bufer con SCAY >= 256 no funcionaba. Los bits altos salen de SCYP (SCAY sin VOFS) y no de SCY:
+    // SCY = SCAY - VOFS puede pedir prestado a la pagina tras un R#17 a media pantalla. Idea de
+    // MSX-V9990-WonderTang 0.5 de Angel Rodriguez Prada (BSD-3), que los toma de SCY.
+    wire [12:0] y_sum = SCY + VCNT;
+    wire [12:0] y_rol = REG.R256 ? {SCYP, y_sum[7:0]} : REG.R512 ? {SCYP[4:1], y_sum[8:0]} : y_sum;
 
     TINY9990_BITMAP_GEN u_gen (
         .RESET_n,
@@ -83,7 +98,7 @@ module T9990_BITMAP (
         .DBL,
 
         .X(x + HCNT),
-        .Y(SCY+VCNT),
+        .Y(y_rol),
         .START,
 
         .MEM,
@@ -106,7 +121,7 @@ module T9990_BITMAP (
         .CLK,
         .DCLK_EN,
         .DISABLE,
-        .OFFSET(DBL ? SCX[4:0] : {1'b1, SCX[3:0]}),
+        .OFFSET(DBL ? SCXm[4:0] : {1'b1, SCXm[3:0]}),
         .IN({PRI_GEN, PA_GEN, CLR_GEN}),
         .OUT
     );
@@ -147,59 +162,27 @@ module TINY9990_BITMAP_GEN (
         end
         else if(MEM.REQ) begin
             if(REG.CLRM == T9990_REG::CLRM_2BPP) begin
-                     if(REG.XIMM == T9990_REG::XIMM_2048 && REG.R256) MEM.ADDR <= {2'h0, Y[ 7:0], X[10:4], 2'h0 };  // X=0~2047,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_2048 && REG.R512) MEM.ADDR <= {1'h0, Y[ 8:0], X[10:4], 2'h0 };  // X=0~2047,Y=0~ 511
-                else if(REG.XIMM == T9990_REG::XIMM_2048            ) MEM.ADDR <= {      Y[ 9:0], X[10:4], 2'h0 };  // X=0~2047,Y=0~1023
-                else if(REG.XIMM == T9990_REG::XIMM_1024 && REG.R256) MEM.ADDR <= {3'h0, Y[ 7:0], X[ 9:4], 2'h0 };  // X=0~1023,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_1024 && REG.R512) MEM.ADDR <= {2'h0, Y[ 8:0], X[ 9:4], 2'h0 };  // X=0~1023,Y=0~ 511
+                     if(REG.XIMM == T9990_REG::XIMM_2048            ) MEM.ADDR <= {      Y[ 9:0], X[10:4], 2'h0 };  // X=0~2047,Y=0~1023
                 else if(REG.XIMM == T9990_REG::XIMM_1024            ) MEM.ADDR <= {      Y[10:0], X[ 9:4], 2'h0 };  // X=0~1023,Y=0~2047
-                else if(REG.XIMM == T9990_REG::XIMM_512  && REG.R256) MEM.ADDR <= {4'h0, Y[ 7:0], X[ 8:4], 2'h0 };  // X=0~ 511,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_512  && REG.R512) MEM.ADDR <= {3'h0, Y[ 8:0], X[ 8:4], 2'h0 };  // X=0~ 511,Y=0~ 511
                 else if(REG.XIMM == T9990_REG::XIMM_512             ) MEM.ADDR <= {      Y[11:0], X[ 8:4], 2'h0 };  // X=0~ 511,Y=0~4095
-                else if(                                    REG.R256) MEM.ADDR <= {5'h0, Y[ 7:0], X[ 7:4], 2'h0 };  // X=0~ 255,Y=0~ 255
-                else if(                                    REG.R512) MEM.ADDR <= {4'h0, Y[ 8:0], X[ 7:4], 2'h0 };  // X=0~ 255,Y=0~ 511
                 else                                                  MEM.ADDR <= {      Y[12:0], X[ 7:4], 2'h0 };  // X=0~ 255,Y=0~8191
             end
             else if(REG.CLRM == T9990_REG::CLRM_4BPP) begin
-                     if(REG.XIMM == T9990_REG::XIMM_2048 && REG.R256) MEM.ADDR <= {1'h0, Y[ 7:0], X[10:3], 2'h0 };  // X=0~2047,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_2048 && REG.R512) MEM.ADDR <= {      Y[ 8:0], X[10:3], 2'h0 };  // X=0~2047,Y=0~ 511
-                else if(REG.XIMM == T9990_REG::XIMM_2048            ) MEM.ADDR <= {      Y[ 8:0], X[10:3], 2'h0 };  // X=0~2047,Y=0~ 511
-                else if(REG.XIMM == T9990_REG::XIMM_1024 && REG.R256) MEM.ADDR <= {2'h0, Y[ 7:0], X[ 9:3], 2'h0 };  // X=0~1023,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_1024 && REG.R512) MEM.ADDR <= {1'h0, Y[ 8:0], X[ 9:3], 2'h0 };  // X=0~1023,Y=0~ 511
+                     if(REG.XIMM == T9990_REG::XIMM_2048            ) MEM.ADDR <= {      Y[ 8:0], X[10:3], 2'h0 };  // X=0~2047,Y=0~ 511
                 else if(REG.XIMM == T9990_REG::XIMM_1024            ) MEM.ADDR <= {      Y[ 9:0], X[ 9:3], 2'h0 };  // X=0~1023,Y=0~1023
-                else if(REG.XIMM == T9990_REG::XIMM_512  && REG.R256) MEM.ADDR <= {3'h0, Y[ 7:0], X[ 8:3], 2'h0 };  // X=0~ 511,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_512  && REG.R512) MEM.ADDR <= {2'h0, Y[ 8:0], X[ 8:3], 2'h0 };  // X=0~ 511,Y=0~ 511
                 else if(REG.XIMM == T9990_REG::XIMM_512             ) MEM.ADDR <= {      Y[10:0], X[ 8:3], 2'h0 };  // X=0~ 511,Y=0~2047
-                else if(                                    REG.R256) MEM.ADDR <= {4'h0, Y[ 7:0], X[ 7:3], 2'h0 };  // X=0~ 255,Y=0~ 255
-                else if(                                    REG.R512) MEM.ADDR <= {3'h0, Y[ 8:0], X[ 7:3], 2'h0 };  // X=0~ 255,Y=0~ 511
                 else                                                  MEM.ADDR <= {      Y[11:0], X[ 7:3], 2'h0 };  // X=0~ 255,Y=0~4095
             end
             else if(REG.CLRM == T9990_REG::CLRM_8BPP) begin
-                     if(REG.XIMM == T9990_REG::XIMM_2048 && REG.R256) MEM.ADDR <= {      Y[ 7:0], X[10:2], 2'h0 };  // X=0~2047,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_2048 && REG.R512) MEM.ADDR <= {      Y[ 7:0], X[10:2], 2'h0 };  // X=0~2047,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_2048            ) MEM.ADDR <= {      Y[ 7:0], X[10:2], 2'h0 };  // X=0~2047,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_1024 && REG.R256) MEM.ADDR <= {1'h0, Y[ 7:0], X[ 9:2], 2'h0 };  // X=0~1023,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_1024 && REG.R512) MEM.ADDR <= {      Y[ 8:0], X[ 9:2], 2'h0 };  // X=0~1023,Y=0~ 511
+                     if(REG.XIMM == T9990_REG::XIMM_2048            ) MEM.ADDR <= {      Y[ 7:0], X[10:2], 2'h0 };  // X=0~2047,Y=0~ 255
                 else if(REG.XIMM == T9990_REG::XIMM_1024            ) MEM.ADDR <= {      Y[ 8:0], X[ 9:2], 2'h0 };  // X=0~1023,Y=0~ 511
-                else if(REG.XIMM == T9990_REG::XIMM_512  && REG.R256) MEM.ADDR <= {2'h0, Y[ 7:0], X[ 8:2], 2'h0 };  // X=0~ 511,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_512  && REG.R512) MEM.ADDR <= {1'h0, Y[ 8:0], X[ 8:2], 2'h0 };  // X=0~ 511,Y=0~ 511
                 else if(REG.XIMM == T9990_REG::XIMM_512             ) MEM.ADDR <= {      Y[ 9:0], X[ 8:2], 2'h0 };  // X=0~ 511,Y=0~1023
-                else if(                                    REG.R256) MEM.ADDR <= {3'h0, Y[ 7:0], X[ 7:2], 2'h0 };  // X=0~ 255,Y=0~ 255
-                else if(                                    REG.R512) MEM.ADDR <= {2'h0, Y[ 8:0], X[ 7:2], 2'h0 };  // X=0~ 255,Y=0~ 511
                 else                                                  MEM.ADDR <= {      Y[10:0], X[ 7:2], 2'h0 };  // X=0~ 255,Y=0~2047
             end
             else begin
-                     if(REG.XIMM == T9990_REG::XIMM_2048 && REG.R256) MEM.ADDR <= {      Y[ 6:0], X[10:1], 2'h0 };  // X=0~2047,Y=0~ 127
-                else if(REG.XIMM == T9990_REG::XIMM_2048 && REG.R512) MEM.ADDR <= {      Y[ 6:0], X[10:1], 2'h0 };  // X=0~2047,Y=0~ 127
-                else if(REG.XIMM == T9990_REG::XIMM_2048            ) MEM.ADDR <= {      Y[ 6:0], X[10:1], 2'h0 };  // X=0~2047,Y=0~ 127
-                else if(REG.XIMM == T9990_REG::XIMM_1024 && REG.R256) MEM.ADDR <= {      Y[ 7:0], X[ 9:1], 2'h0 };  // X=0~1023,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_1024 && REG.R512) MEM.ADDR <= {      Y[ 7:0], X[ 9:1], 2'h0 };  // X=0~1023,Y=0~ 255
+                     if(REG.XIMM == T9990_REG::XIMM_2048            ) MEM.ADDR <= {      Y[ 6:0], X[10:1], 2'h0 };  // X=0~2047,Y=0~ 127
                 else if(REG.XIMM == T9990_REG::XIMM_1024            ) MEM.ADDR <= {      Y[ 7:0], X[ 9:1], 2'h0 };  // X=0~1023,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_512  && REG.R256) MEM.ADDR <= {1'h0, Y[ 7:0], X[ 8:1], 2'h0 };  // X=0~ 511,Y=0~ 255
-                else if(REG.XIMM == T9990_REG::XIMM_512  && REG.R512) MEM.ADDR <= {      Y[ 8:0], X[ 8:1], 2'h0 };  // X=0~ 511,Y=0~ 511
                 else if(REG.XIMM == T9990_REG::XIMM_512             ) MEM.ADDR <= {      Y[ 8:0], X[ 8:1], 2'h0 };  // X=0~ 511,Y=0~ 511
-                else if(                                    REG.R256) MEM.ADDR <= {2'h0, Y[ 7:0], X[ 7:1], 2'h0 };  // X=0~ 255,Y=0~ 255
-                else if(                                    REG.R512) MEM.ADDR <= {1'h0, Y[ 8:0], X[ 7:1], 2'h0 };  // X=0~ 255,Y=0~ 511
                 else                                                  MEM.ADDR <= {      Y[ 9:0], X[ 7:1], 2'h0 };  // X=0~ 255,Y=0~1023
             end
         end
@@ -394,21 +377,29 @@ module TINY9990_BITMAP_GEN (
         else if(DISABLE) begin
         end
         else if(DCLK_EN) begin
+            // BP2/BP4/BP6: el color 0 es un color normal de la paleta (manual p. 17; openMSX
+            // V9990BitmapConverter rasterBP2/BP4/BP6: lookup64 del indice tal cual; el fondo de R#15 solo en
+            // el borde). Antes era transparente y salia el color de fondo (R#15). Como en MSX-V9990-WonderTang
+            // 0.5 de Angel Rodriguez Prada (BSD-3). (Los puntos de paleta de YAE siguen como estaban.)
             if(REG.CLRM == T9990_REG::CLRM_2BPP) begin
-                PRI <= (R_DATA[1:0] == 0);
+                PRI <= 0;
                 PA <= { REG.PLT[3:0], R_DATA[1:0] };
                 CLR <= 0;
             end
             else if(REG.CLRM == T9990_REG::CLRM_4BPP) begin
-                PRI <= (R_DATA[3:0] == 0);
+                PRI <= 0;
                 PA <= { REG.PLT[3:2], R_DATA[3:0] };
                 CLR <= 0;
             end
             else if(REG.CLRM == T9990_REG::CLRM_8BPP) begin
                 if(REG.PLTM[1]) begin
                     // YJK / YUV (PLTM = 10 / 11), con YAE el bit 3 (A) elige paleta para ese pixel
+                    // V9990B6 (12/12/2026): el indice 0 es la entrada de paleta {PLT, 0}, opaca (manual BYJKP:
+                    // "colors are specified by Y value plus a palette offset"; openMSX draw_YJK_YUV_PAL:
+                    // lookup64). Antes era transparente y, sin otra capa, salia negro. Como en MSX-V9990-WonderTang
+                    // 0.5 de Angel Rodriguez Prada (BSD-3).
                     if(REG.YAE && R_DATA[3]) begin
-                        PRI <= (R_DATA[7:4] == 0);
+                        PRI <= 0;
                         PA  <= { REG.PLT[3:2], R_DATA[7:4] };
                         CLR <= 0;
                     end
@@ -418,20 +409,12 @@ module TINY9990_BITMAP_GEN (
                         CLR <= YCC_RGB;
                     end
                 end
-                else if(REG.YAE) begin
-                    if(R_DATA[3]) begin
-                        PRI <= (R_DATA[7:4] == 0);
-                        PA  <= { REG.PLT[3:2], R_DATA[7:4] };
-                        CLR <= 0;
-                    end
-                    else begin
-                        PRI <= 1;
-                        PA  <= 0;
-                        CLR <= R_DATA[7:0];
-                    end
-                end
+                // V9990B6 (12/12/2026): YAE solo vale en YJK/YUV (manual, R#13: "valid when in YUV and YJK modes";
+                // openMSX getColorMode: 20h = BP6, 60h = BD8). Antes, con PLTM = 0/1 y YAE, el bit 3 del byte
+                // elegia la paleta (entrada {PLT, b7-4}) o el BD8 punto a punto. Como en MSX-V9990-WonderTang 0.5
+                // de Angel Rodriguez Prada (BSD-3).
                 else if(REG.PLTM == T9990_REG::PLTM_PALETTE) begin
-                    PRI <= (R_DATA[5:0] == 0);
+                    PRI <= 0;
                     PA <= R_DATA[5:0];
                     CLR <= 0;
                 end

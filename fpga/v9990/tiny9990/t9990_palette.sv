@@ -92,7 +92,13 @@ module T9990_PALETTE (
         end
         else if(DCLK_EN) begin
             OUT[14:0] <= p_data[14:0];
-            OUT[15] <= (buffer[pri_index][$bits(PA)]) ? 1 : p_data[15];
+            // V9990B6 (12/12/2026): el bit YS de la entrada solo va a la salida YS (superposicion, con YSE); no
+            // hace transparente el punto. Antes OUT[15] lo llevaba y, en los modos de color directo, un cursor
+            // (o un punto de paleta de YJKP/YUVP) con YS en su entrada no se veia: salia el bitmap (manual: YS
+            // es la senal de superposicion, R#8 YSE; openMSX setPalette: YS solo con isSuperimposing). En los
+            // modos de paleta no cambia la imagen. Como en MSX-V9990-WonderTang 0.5 de Angel Rodriguez Prada
+            // (BSD-3).
+            OUT[15] <= buffer[pri_index][$bits(PA)];
             YS <= p_data[15];     // MSXimus Z: bit YS de la MISMA entrada que el color (backdrop y borde: la de BDC)
             pri_index <= pri_index + 1'd1;
 

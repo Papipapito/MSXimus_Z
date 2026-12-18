@@ -46,7 +46,9 @@ Avisos, por orden de importancia:
 
 ### Grabar el firmware de la S3
 
-El firmware no se publica ya compilado: se compila desde [`Papipapito/ESP32-for-FPGA`](https://github.com/Papipapito/ESP32-for-FPGA) (rama `c6`) con `arduino-cli`, como cuenta su README (placa `-DESP32_S3 -DESP32_S3_LCD169`; el esquema de partición `app3M_fat9M_16MB` no es opcional), y se sube por el USB-C de la S3 conectado al PC (sale como *Dispositivo serie USB*), sin soltar los hilos del CAM1. Las órdenes exactas están en el [capítulo 02](02-instalacion.md), sección 8.
+La primera vez se graba por el USB-C de la S3, conectado al PC (sale como *Dispositivo serie USB*), sin soltar los hilos del CAM1. Se compila desde [`Papipapito/ESP32-for-FPGA`](https://github.com/Papipapito/ESP32-for-FPGA) (rama `c6`) con `.\tools\compilar_s3.ps1 -Puerto COMx`; el detalle está en el [capítulo 02](02-instalacion.md), sección 8.
+
+**Después, desde la placa.** Con esa grabación hecha, las versiones siguientes las instala el propio MSXimus Z: F12 → U, tecla **E** ([capítulo 12, §11](12-actualizar.md)). Una S3 grabada antes del 18/12/2026 hay que volver a grabarla por USB-C una vez; la WiFi configurada y los certificados se conservan.
 
 El firmware lleva 16 autoridades de certificación de Mozilla, que son las que le permiten a la placa validar el certificado de msx.barcelona al [actualizarse por WiFi](12-actualizar.md).
 

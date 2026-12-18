@@ -31,6 +31,8 @@ extern int  cfg_video43(void);                      /* qspi_cfg.c (rama beta) */
 extern void cfg_video43_cambia(void);
 extern int  cfg_50hz(void);                          /* qspi_cfg.c (22/11): las cintas a 50 Hz */
 extern void cfg_50hz_cambia(void);
+extern int  cfg_joymega(void);                       /* qspi_cfg.c (14/12): JOYMEGA, tecla J */
+extern void cfg_joymega_cambia(void);
 extern int  cfg_raton_vel(void);                     /* qspi_cfg.c (22/11): la velocidad del raton (rueda) */
 #include "raton.h"
 extern int  cfg_midi_vol(void);                      /* qspi_cfg.c (16/11): volumen del MIDI guardado */
@@ -221,6 +223,7 @@ static void osd_render(void)
         d.wifi = 0;
         d.v43 = (u8)cfg_video43();
         d.hz50 = (u8)cfg_50hz();
+        d.jm = perfil_no_msx() ? 0u : (u8)(cfg_joymega() + 1);       /* 14/12: JOYMEGA (0 = no se pinta: perfil ZX o CPC) */
         d.rat_vel = (u8)raton_vel_octavos(cfg_raton_vel());
         if (!d.ip[0] && s3_ip(d.ip)) d.wifi = 1;                    /* rama beta: sin cable, la IP de la S3 (la ultima leida) */
         d.yrw801 = (u8)yrw801_estado();                             /* suma de los 2 MB de la ROM de ondas (yrw801.c) */
@@ -272,6 +275,7 @@ static void tecla(u8 u)
         else if (u == 0x10u && !perfil_no_msx() && midi_estado() >= MIDI_SIN_ROM) { pagina = PAG_MIDI; midi_pag_abre(); }   /* M (MIDI interno): la pagina MIDI (entrada, sonido, volumen, reset, buscar ROM) */
         else if (u == 0x06u && !perfil_no_msx() && cinta_caras_hay()) { pagina = PAG_CINTA; cinta_caras_abre(); }   /* C (22/11): la cinta del MSX y sus caras */
         else if (u == 0x0Bu && !perfil_no_msx()) cfg_50hz_cambia();       /* H (22/11): las cintas a 50 / 60 Hz (cuenta al lanzar la proxima) */
+        else if (u == 0x0Du && !perfil_no_msx()) cfg_joymega_cambia();    /* J (14/12): joystick MSX / JOYMEGA 3 / JOYMEGA 6 botones (al momento) */
         else if (u == 0x1Du && zx_activo()) { pagina = PAG_ZX; zx_abre(); }   /* (remonta y vuelve a listar: la tarjeta puede haber cambiado) */        /* Z (perfil ZX Spectrum): vuelve al navegador de cintas */
     } else if (pagina == PAG_MIDI) {
         if (u == 0x29u) pagina = PAG_INFO;                          /* ESC */

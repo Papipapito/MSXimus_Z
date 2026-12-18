@@ -1110,8 +1110,19 @@ wire af_fb1 = joystick1[5] | (joystick1[7] & af_phase);   // joy1 TrigB
 
 // Companion joy byte (active-high): bit0=Right, bit1=Left, bit2=Down, bit3=Up, bit4=A, bit5=B
 // MSX PSG Port A (active-low):      bit0=Up,    bit1=Down,  bit2=Left, bit3=Right, bit4=TrigA, bit5=TrigB
-wire [7:0] joy0_msx = {2'b11, ~af_fb0, ~af_fa0, ~joystick0[0], ~joystick0[1], ~joystick0[2], ~joystick0[3]};
-wire [7:0] joy1_msx = {2'b11, ~af_fb1, ~af_fa1, ~joystick1[0], ~joystick1[1], ~joystick1[2], ~joystick1[3]};
+wire [7:0] joy0_msx_std = {2'b11, ~af_fb0, ~af_fa0, ~joystick0[0], ~joystick0[1], ~joystick0[2], ~joystick0[3]};
+wire [7:0] joy1_msx_std = {2'b11, ~af_fb1, ~af_fa1, ~joystick1[0], ~joystick1[1], ~joystick1[2], ~joystick1[3]};
+// ===== JOYMEGA (14/12/2026) =====
+// El mando USB se ve como un mando de Mega Drive de 3/6 botones con un JOYMEGA
+// (fpga/src/msx_joymega.v, emulacion de ducasp, github.com/ducasp; instancias
+// junto al PSG, donde nace psgPB). Modo en MBOX+0x2C bits 25:24, que pone el
+// companion (panel F12, tecla J; guardado en la QSPI): 0 = joystick MSX de
+// siempre (con su autodisparo), 1 = JOYMEGA 3 botones, 2 = JOYMEGA 6 botones.
+// Vale para los dos puertos; en el puerto 2 el raton USB sigue mandando.
+wire [1:0] jm_mode;
+wire [5:0] jm0_r14, jm1_r14;      // {TrigB, TrigA, der, izq, abajo, arriba}, activo bajo
+wire [7:0] joy0_msx = (jm_mode != 2'd0) ? {2'b11, jm0_r14} : joy0_msx_std;
+wire [7:0] joy1_msx = (jm_mode != 2'd0) ? {2'b11, jm1_r14} : joy1_msx_std;
 // ===== RATON MSX (era V3) =====
 // Emulado sobre un raton USB de PC. Vive en el PUERTO 2, que es donde lo
 // espera el software de MSX, y solo se hace cargo del puerto cuando hay un
@@ -1251,7 +1262,7 @@ assign keyboard_addr = ppi_port_c[3:0];
     // Z1.2.7 (13/10/2026): el motor wave del OPL4 como el chip: margen de 24 canales (-15 dB por canal y 19 bits; antes
     // recortaba y envolvia), TL con LD=0 bien, envolvente (OCT+RC, pasos, ataque) y pan a -3 dB/paso; el wave entra x2
     // (-3 dB por canal frente a la Z1.2.6).
-    localparam [7:0] FPGA_PATCH   = 8'd3;   // Z1.5.3 (29/11/2026: la HDMI vuelve sola al V9968 al salir de un programa V9990 -DISP a 0, escritura en 98h y el V9990 quieto 0,3 s-). Z1.5.2 (29/11/2026: V9990, el color 0 y el texto fino a 2/4 bpp ya no salen con el color directo del modo anterior -t9990_color_decode-). Z1.5.1 (29/11/2026: V9990 B6 640x480 por la HDMI; primera de la linea Z1.5). Z1.4.26 = 13 (23/11/2026: la pagina 0 de los subslots 0-1/0-2/0-3 es un espejo de la BIOS -North & South: su cargador deja la pagina 0 en 0-3 y hace EI-). Z1.4.25 (22/11/2026: V9968, la escritura de la CPU tras una puesta de direccion de LECTURA va a A+1 como en el silicio -Rescate Atlantida-). Z1.4.18 (18/11/2026: VRAM de 4 MB del V9968 -HRA! v0.99.11, R#28-R#30, bancos 1-15 en 0x0D040000- y cinta rapida por la BIOS -tape_trap.v-). Z1.4.17 (18/11/2026: V9968 de HRA! v0.99.10 -scroll R#26/R#27 sin latch, borde aparte, arreglos de comandos, LMCM, S16, SP3, SC8 EPAL=0, SC10-12-). Z1.4.13 (17/11/2026: MIDI 2: captura del OPLL para el MIDI-PAC, silencio del OPLL y camino ARM -> OPL4; docs/tecnica/18-midi.md apartado 14). Z1.4.12 (16/11/2026: MIDI interno, MC6850 + MSX-MIDI 8251/8253 con el sintetizador del ARM; docs/tecnica/18-midi.md; el Dual y el ZX sin MIDI). Z1.4.7 (beta 11/11/2026: V9990 con los arreglos de openMSX de noviembre -LINE, NX=4096, BD/BX, P1 LMMV, SY/DY de vuelta- y el shim con el mux del VB AND-OR). Z1.4.6 (beta 10/11/2026: latch de R#23 y LMCM de HRA!, cache de sprites del shim por Space Manbow). Z1.4.5 (beta 10/11/2026: V9968 de HRA! v0.96-v0.98: 5S AND NOT F, mezcla de sprites en la fase 4, franja B de los comandos). Z1.4.2 a Z1.4.4 no tocaron el PL. Z1.4.1 (05/11/2026: ROM de 4 MB o mas en TR, perfil TRV). Z1.4.0. Antes, Z1.3.2 (beta 30/10/2026: espejo del geo3d en 8Dh/8Fh). Z1.3.1 (30/10/2026): escritorio del V9990 por el ARM, reloj, ROM con disco, 4:3 Scale3x, S1990 solo temporizador. Z1.3.0 (30/10/2026): primera de la linea Z1.3. En la rama del V9991 llego a 20 (V9991h); antes, Z1.2.13 = 12 (Ajustes lo pintaba en hex: Z1.2.C)
+    localparam [7:0] FPGA_PATCH   = 8'd6;   // Z1.5.6 (15/12/2026: JOYMEGA, los mandos USB como mandos de Mega Drive -msx_joymega.v, emulacion de ducasp-; el 5 es la Z1.5.5 de VDPREG, preparada y sin publicar, que NO va aqui). Z1.5.4 (29/11/2026: V9968 de HRA! v0.99.12-v0.99.14 -FH pendiente con IE1=1 sobrevive al VSYNC y la interrupcion nueva gana al ACK; registros al acabar un comando como el V9958: NY = lineas que faltan, LMCM avanza SY, POINT deja CLR, LFMM/LFMC dejan NY0/DY0 y DX en el caracter siguiente-). Z1.5.3 (29/11/2026: la HDMI vuelve sola al V9968 al salir de un programa V9990 -DISP a 0, escritura en 98h y el V9990 quieto 0,3 s-). Z1.5.2 (29/11/2026: V9990, el color 0 y el texto fino a 2/4 bpp ya no salen con el color directo del modo anterior -t9990_color_decode-). Z1.5.1 (29/11/2026: V9990 B6 640x480 por la HDMI; primera de la linea Z1.5). Z1.4.26 = 13 (23/11/2026: la pagina 0 de los subslots 0-1/0-2/0-3 es un espejo de la BIOS -North & South: su cargador deja la pagina 0 en 0-3 y hace EI-). Z1.4.25 (22/11/2026: V9968, la escritura de la CPU tras una puesta de direccion de LECTURA va a A+1 como en el silicio -Rescate Atlantida-). Z1.4.18 (18/11/2026: VRAM de 4 MB del V9968 -HRA! v0.99.11, R#28-R#30, bancos 1-15 en 0x0D040000- y cinta rapida por la BIOS -tape_trap.v-). Z1.4.17 (18/11/2026: V9968 de HRA! v0.99.10 -scroll R#26/R#27 sin latch, borde aparte, arreglos de comandos, LMCM, S16, SP3, SC8 EPAL=0, SC10-12-). Z1.4.13 (17/11/2026: MIDI 2: captura del OPLL para el MIDI-PAC, silencio del OPLL y camino ARM -> OPL4; docs/tecnica/18-midi.md apartado 14). Z1.4.12 (16/11/2026: MIDI interno, MC6850 + MSX-MIDI 8251/8253 con el sintetizador del ARM; docs/tecnica/18-midi.md; el Dual y el ZX sin MIDI). Z1.4.7 (beta 11/11/2026: V9990 con los arreglos de openMSX de noviembre -LINE, NX=4096, BD/BX, P1 LMMV, SY/DY de vuelta- y el shim con el mux del VB AND-OR). Z1.4.6 (beta 10/11/2026: latch de R#23 y LMCM de HRA!, cache de sprites del shim por Space Manbow). Z1.4.5 (beta 10/11/2026: V9968 de HRA! v0.96-v0.98: 5S AND NOT F, mezcla de sprites en la fase 4, franja B de los comandos). Z1.4.2 a Z1.4.4 no tocaron el PL. Z1.4.1 (05/11/2026: ROM de 4 MB o mas en TR, perfil TRV). Z1.4.0. Antes, Z1.3.2 (beta 30/10/2026: espejo del geo3d en 8Dh/8Fh). Z1.3.1 (30/10/2026): escritorio del V9990 por el ARM, reloj, ROM con disco, 4:3 Scale3x, S1990 solo temporizador. Z1.3.0 (30/10/2026): primera de la linea Z1.3. En la rama del V9991 llego a 20 (V9991h); antes, Z1.2.13 = 12 (Ajustes lo pintaba en hex: Z1.2.C)
                                             // Z1.2.11 = 21/10/2026: V9990, R#17/R#21 reinician la cuenta de lineas (split de Xybots), G de la paleta por P#1, glue a prueba de rebotes
                                             // Z1.2.10 = 16/10/2026: envolvente del OPL4 parada en -60 dB, DL=0 directo, LFO exacto, flags de LD A,I/LD A,R
                                             // Z1.2.9 = 15/10/2026: ruido de MBWave (LevelAddTLALFO), mux REG_RD, LFORST, DL, NEW2, shadow, modo memoria
@@ -4723,6 +4734,24 @@ assign O_sdram_addr = 13'd0; assign O_sdram_ba = 2'd0; assign O_sdram_dqm = 2'b1
     wire [7:0] psgSound1;
     wire [7:0] psgPA;
     wire [7:0] psgPB;
+    // JOYMEGA (14/12/2026): un msx_joymega por puerto; el pin 8 es psgPB[4]
+    // (puerto 1) y psgPB[5] (puerto 2). El YM2149 escribe R#15 en el mismo
+    // ciclo de clk_54m (sin esperar a ENA), asi que tambien va con el R800.
+    // Los botones (mcu_hid1/2, clk_27m) son estaticos a escala humana y
+    // clk_27m / clk_54m salen del mismo MMCM (camino temporizado).
+`ifdef NO_JOYMEGA
+    assign jm_mode = 2'd0;
+    assign jm0_r14 = 6'h3f;
+    assign jm1_r14 = 6'h3f;
+`else
+    assign jm_mode = mb_vid_ctl[25:24];   // 16-20 son de los perfiles ZX y CPC (zx.c, cpc.c)
+    msx_joymega #(.CLK_HZ(54_000_000)) u_joymega0 (
+        .clk(clk_54m), .rst_n(bus_reset_n), .mode(jm_mode),
+        .strobe(psgPB[4]), .snes(mcu_hid1[11:0]), .r14(jm0_r14));
+    msx_joymega #(.CLK_HZ(54_000_000)) u_joymega1 (
+        .clk(clk_54m), .rst_n(bus_reset_n), .mode(jm_mode),
+        .strobe(psgPB[5]), .snes(mcu_hid2[11:0]), .r14(jm1_r14));
+`endif
     reg clk_1m8;
     assign iorq_wr_n = bus_iorq_n | bus_wr_n;
     assign iorq_rd_n = bus_iorq_n | bus_rd_n;

@@ -152,6 +152,7 @@ module T9990 (
     T9990_PALETTE_IF        PAL();
 
     T9990_PORT u_port (
+        .HW_RESET_n(RESET_n),   // P#7 no lo borra SRS (ver T9990_PORT)
         .RESET_n(rst_flag),
         .CLK,
 
@@ -391,6 +392,17 @@ module T9990 (
      ***************************************************************/
     logic [1:0] SP_PRI;
     logic [5:0] SP_PA;
+    // V9990B6 (12/12/2026): los sprites de P1/P2 salen en la linea Y + 1 (manual, tabla de atributos: "Actual
+    // display position is one line below specified"; openMSX renderSprites: spriteY + 1). Antes T9990_SPRITE
+    // recibia SPR_Y tal cual y salian una linea mas arriba. Los cursores de B1-B6 usan la misma linea, y el
+    // manual tambien los pone una linea mas abajo (openMSX CursorInfo: attrY + 1); con entrelazado el manual
+    // dice dos lineas, y en overscan openMSX resta el borde: eso no esta aqui. Registrada: SPR_Y cambia una vez
+    // por linea, al principio. Como en MSX-V9990-WonderTang 0.5 de Angel Rodriguez Prada (BSD-3), spr_line_q.
+    logic [8:0] spr_line_q;
+    always_ff @(posedge CLK or negedge rst_flag) begin
+        if(!rst_flag) spr_line_q <= 0;
+        else          spr_line_q <= SPR_Y - 9'd1;
+    end
 `ifndef DISABLE_SP
     T9990_SPRITE u_sp (
         .RESET_n(rst_flag),
@@ -404,7 +416,7 @@ module T9990 (
         // 座標
         .FETCH_START(BG_START),
         .OUT_START(SPR_START),
-        .VCNT(SPR_Y),
+        .VCNT(spr_line_q),                  // V9990B6: Y + 1
 
         // MEM I/F
         .MEM(SP_MEM),
@@ -515,6 +527,7 @@ module T9990 (
         .REG,
         .SCX(REG.SCAX),
         .SCY(SCAY_EFF),
+        .SCYP(SCAY_HI),     // R256/R512: la pagina sin VOFS
 
         // 座標
         .START(BG_START),
@@ -553,6 +566,11 @@ module T9990 (
         .MUX_VDE,
         .MUX_HDE,
         .MUX_HDE_E,
+
+        // R#27 (solo P1)
+        .P1(REG.DSPM == T9990_REG::DSPM_P1),
+        .PRX(REG.PRX),
+        .PRY(REG.PRY),
 
         // 各モジュールから出力されたデータ
         .SP_DISABLE,    .SP_PRI,    .SP_PA,
@@ -594,6 +612,7 @@ module T9990 (
      * 色変換
      ***************************************************************/
     logic [15:0] DEC_CLR;
+    logic        DEC_YS;
     T9990_COLOR_DECODE u_decode (
         .RESET_n(rst_flag),
         .CLK,
@@ -609,7 +628,8 @@ module T9990 (
         .IN(BD_CLR),
 
         // 出力
-        .OUT(DEC_CLR)
+        .OUT(DEC_CLR),
+        .YS(DEC_YS)                         // V9990B6: BD8, byte 0
     );
 
     /***************************************************************
@@ -629,6 +649,7 @@ module T9990 (
         .IN_PALETTE(PAL_CLR),               // PALETTE 側画面
         .IN_BITMAP(DEC_CLR),                // BITMAP 側画面
         .IN_PAL_YS(PAL_YS),                 // MSXimus Z
+        .IN_BIT_YS(DEC_YS),                 // V9990B6
 
         // 出力
         .OUT_HS(HS),

@@ -28,6 +28,9 @@ Manifiesto (texto, LF; el companion lo lee en ota.c):
                                 antes del Hito 0 (Z1.4.26 y anteriores) solo leen las 6 primeras. Los perfiles nuevos (MSX2PP...)
                                 van de la 7 en adelante. --orden-libre lo salta: SOLO para los bancos de prueba
                                 (ota_subir.py lo vuelve a mirar, con el tope de 8, y no sube un manifiesto asi)
+    s3=<tipo> <version> <fichero> <tamano> <sha256>    (--s3, 18/12/2026) el firmware de la ESP32-S3 del CAM1: el .bin de la
+                                aplicacion (el de arduino-cli, no el "merged"), que la tecla E de la pagina de la actualizacion le
+                                manda a la S3 por su UART. <tipo> es el FIRMWARETYPE del firmware (UN32S316) y <version> su FW_BUILD
     firma=<r||s en hex>         ECDSA P-256 + SHA-256 de todo lo anterior (hasta el salto de linea de antes)
 Tope: el manifiesto entero (con la firma) no pasa de 7680 B (ERROR si pasa): el bufer de las placas es de 8 KB.
 """
@@ -136,6 +139,10 @@ def main():
     ap.add_argument("--perfil", action="append", default=[], metavar="FICHERO.mxp",
                     help="un perfil del PL para la TF1 (tools/mxpf.py empaquetar); repetible, hasta %d; su serie tiene que ser --serie"
                     % MAX_PERFILES)
+    ap.add_argument("--s3", default=None, metavar="FIRMWARE.bin",
+                    help="el firmware de la ESP32-S3 del CAM1 (el .bin de la aplicacion de ESP32-for-FPGA); con --s3-version")
+    ap.add_argument("--s3-version", default=None, help="su FW_BUILD: lo que contesta la orden 'v' de la S3")
+    ap.add_argument("--s3-tipo", default="UN32S316", help="su FIRMWARETYPE (por defecto UN32S316, la Waveshare S3-LCD-1.69)")
     ap.add_argument("--canal", choices=("oficial", "beta"), default="oficial",
                     help="beta (Z1.3): las builds de los experimentos, en una sola variante (nextor214-en)")
     ap.add_argument("--salida", default=None, help="por defecto servidor/zynq (oficial) o servidor/zynq/beta")
@@ -160,6 +167,18 @@ def main():
         motivo = comprueba_orden(ids)
         if motivo:
             sys.exit("ERROR: " + motivo)
+    s3 = None
+    if a.s3:
+        s3 = open(a.s3, "rb").read()
+        if not a.s3_version or not re.fullmatch(r"[A-Za-z0-9._-]{1,23}", a.s3_version):
+            sys.exit("--s3-version: hace falta, A-Za-z0-9._- (23 como mucho): el FW_BUILD del firmware")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", a.s3_tipo):
+            sys.exit("--s3-tipo: A-Za-z0-9._- (11 como mucho)")
+        if not 0x10000 <= len(s3) <= 0x2BF000 or s3[0] != 0xE9:
+            sys.exit("%s: no es el .bin de una aplicacion de ESP32 (empieza por E9, de 64 KB a 2,75 MB): el merged no vale" % a.s3)
+        for marca in (a.s3_tipo, a.s3_version):
+            if marca.encode("ascii") not in s3:
+                sys.exit("%s: no lleva %r: no es ese firmware o no es esa version" % (a.s3, marca))
     priv = cargar_privada()
     copias, escritos = [], []                          # (origen, destino) y (destino, datos): nada se escribe hasta saber que cabe
 
@@ -190,6 +209,13 @@ def main():
         sha = hashlib.sha256(datos).hexdigest()
         lineas.append("perfil=%s %s %s %d %s %d %d" % (d["id"], d["version"], nombre, len(datos), sha, d["tam_bin"], d["serie"]))
         print("perfil %-8s %s  %d B (bin %d B)  sha256 %s..." % (d["id"], nombre, len(datos), d["tam_bin"], sha[:16]))
+
+    if s3 is not None:
+        nombre = "S3_%s_%s.bin" % (a.s3_tipo, a.s3_version)
+        escritos.append((os.path.join(a.salida, nombre), s3))
+        sha = hashlib.sha256(s3).hexdigest()
+        lineas.append("s3=%s %s %s %d %s" % (a.s3_tipo, a.s3_version, nombre, len(s3), sha))
+        print("s3 %-10s %s  %d B  sha256 %s..." % (a.s3_version, nombre, len(s3), sha[:16]))
 
     firmado = ("\n".join(lineas) + "\n").encode("ascii")
     # el tamano final se sabe antes de firmar: lo firmado + "firma=" + 128 cifras hex + "\n". Si pasa del tope, ERROR sin haber copiado

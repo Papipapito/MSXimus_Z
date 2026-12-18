@@ -42,6 +42,7 @@ La página, de arriba abajo:
 | **← →** o **N** | Elegir Nextor 2 o Nextor 3 (§5) |
 | **↑ ↓** o **L** | Elegir castellano o inglés (§5) |
 | **B** | Cambia de canal, *Oficial* o *Beta*, y busca en el nuevo (§6) |
+| **E** | Actualiza el firmware de la WiFi, la ESP32-S3 del CAM1 (§11). Sale cuando la versión publicada trae uno |
 | **ESC** | Vuelve al panel. Con una descarga en marcha lo dice el botón: *Ocultar (sigue)* |
 
 ## 3. Actualizar, paso a paso
@@ -158,3 +159,25 @@ Con SW1 en SD (arranque del `BOOT.bin` de la microSD de TF1) **F12 → U** no bu
 No hay que apagar mientras graba. Si se va la luz, la ranura A queda a medias y la QSPI no arrancaría, pero la SD sí: se vuelve a arrancar de ella y se repite. La grabación borra también el registro de la ranura B: una B instalada antes no vuelve a arrancar y se baja otra vez por la red cuando haga falta.
 
 Errores de esta página: *No hay tarjeta en la TF1*, *La TF1 no es FAT16 ni FAT32* (hace falta una partición FAT32 o FAT16, con o sin tabla de particiones; la línea de debajo dice lo que hay: `MBR 0E 00 00 00 P1:FAT12` es una tarjeta con tabla cuya primera partición está en FAT12, `Sin MBR: exFAT` una tarjeta entera en exFAT, `Sector 0 sin 55AA` una tarjeta vacía o sin formato), *No hay BOOT.bin en la TF1* (en la raíz, con ese nombre), *BOOT.bin de tamaño raro* (entre 4 KB y 8 MB), *BOOT.bin dañado en la TF1*, *Error leyendo la TF1*, *No es para esta placa* y *BOOT.bin no válido*. **A** lo intenta otra vez.
+
+## 11. El firmware de la WiFi (la S3): tecla E
+
+Si la versión publicada trae un firmware para la **ESP32-S3 del CAM1**, después de buscar (**U**) sale abajo el botón **E · WiFi S3**. Con **E**:
+
+1. El panel le pregunta a la S3 qué firmware tiene. Si ya tiene el de la web, lo dice (*S3 al día*); otra **E** lo vuelve a instalar.
+2. Baja el firmware (unos 1,5 MB) por el cable o, sin cable, por la propia S3, y comprueba su SHA-256.
+3. Se lo manda a la S3 por los hilos del CAM1. Ella lo guarda en una zona aparte y, al acabar, lo comprueba, se reinicia con él y el panel le vuelve a preguntar la versión: *S3 actualizada*.
+
+Tarda menos de un minuto. Mientras tanto el MSX no tiene WiFi; no desconectes la S3. Si algo falla antes del final, la S3 sigue con el firmware de antes. Y siempre se puede grabar por su USB-C ([capítulo 07](07-wifi-file-hunter.md)).
+
+**La primera vez, por USB-C.** Una S3 grabada antes del 18/12/2026 tiene la memoria repartida con un solo hueco para el firmware y no puede recibir otro mientras corre. El panel lo dice: *Graba la S3 una vez por USB*. Se graba una vez desde el PC, como cuenta el [capítulo 07](07-wifi-file-hunter.md); la WiFi configurada y los certificados se conservan. Desde ahí, las siguientes llegan con **E**.
+
+| Mensaje | Qué pasa |
+|---|---|
+| S3 actualizada | Hecho: ya corre la versión de la web |
+| S3 al día. E otra vez: reinstalar | Ya tenía esa versión |
+| Graba la S3 una vez por USB | Firmware de antes: hace falta el paso por USB-C |
+| La S3 no contesta | No está, no está encendida o los hilos del CAM1 están mal |
+| La S3 no es la de esta placa | Es otro módulo, con otro firmware |
+| La S3 no acepta el firmware / Envío a la S3 cortado / La S3 rechaza la imagen | Algo falló: sigue con el firmware de antes. Repite con **E** |
+| La S3 no vuelve / La S3 no ha cambiado | Tras reiniciarse no contesta o sigue con la versión de antes: apágala y enciéndela, y mira su pantalla |

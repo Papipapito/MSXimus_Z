@@ -39,6 +39,16 @@
  * cada BOOT.bin nuevo deja los de la tarjeta "de otra serie": ota_perfiles_viejos() lo cuenta y la pagina de la actualizacion
  * lo avisa (tecla P). La descarga de un perfil NO toca el estado del BOOT (st): lleva su propio estado (pst).
  *
+ * Firmware de la S3 (18/12/2026): el manifiesto puede llevar una linea s3=<tipo> <version> <fichero> <tamano> <sha256> (ota_publicar.py
+ * --s3, dentro de la parte firmada; un companion de antes la salta). La tecla E de la pagina toma la UART de la S3 del CAM1, le pregunta
+ * su tipo ('b', tiene que ser <tipo>) y su version ('v'; un firmware de antes no la sabe y no contesta: entonces tampoco tiene la
+ * tabla de particiones con dos huecos de aplicacion, partitions_s3.csv, y hay que grabarla una vez por USB-C; se dice y no se baja nada), baja el .bin a la zona de 9 MB
+ * (SHA-256 al vuelo, por el cable o por la propia S3) y se lo manda con la actualizacion por serie del firmware de ducasp: 'B' <tipo>
+ * (la habilita), 'Z' <tamano> (Update.begin en la otra particion de la S3), 'z' <2 KB>... (Update.write) y 'E' (Update.end: la S3
+ * comprueba la imagen, cambia de particion y se reinicia). Despues se le vuelve a preguntar la version. Si algo sale mal antes de 'E',
+ * la S3 sigue con su firmware de antes; y siempre se puede grabar por su USB-C. Con la version de la web ya puesta, E dice que esta al
+ * dia y una segunda E la reinstala.
+ *
  * Particion ota_info (make_boot.sh, DDR 0x00E10000): "MOTI1\nversion=..\nserie=..\nvariante=..\nplaca=..\n": asi
  * cada BOOT.bin sabe que es. Se borra al leerla (tras un reinicio la DDR conserva la de la imagen anterior).
  *
@@ -136,6 +146,7 @@ static struct {
     struct { char var[16]; char fichero[64]; u32 tamano; u8 sha[32]; } img[4];
     u8 np;                                           /* lineas perfil= validas */
     perf_t perf[MAX_PERF];
+    struct { u8 hay; char tipo[12], version[24], fichero[64]; u32 tamano; u8 sha[32]; } s3;   /* la linea s3= (18/12/2026) */
 } mf;
 #define IMGSEL (mf.img[mf.sel])
 static char reg_var[16];
@@ -153,6 +164,15 @@ static u32 pcola;
 static int pcod;
 static u32 plen, pt0;
 static char pmsg[48], pid[9], pquit[9], plibs[MXPF_MAX_PERF][9];
+
+/* firmware de la S3 (18/12/2026): s3w 0 reposo; si no, el paso en curso (S3F_*). s3w_res: 0 nada, 1 instalado, 2 error, 3 ya al dia */
+enum { S3F_REPOSO = 0, S3F_TOMA, S3F_MIRA, S3F_BAJA, S3F_ENVIA, S3F_REINICIA };
+static u8  s3w, s3w_res, s3w_armada;
+static u32 s3w_pos, s3w_t, s3w_t0;
+static char s3w_tenia[24], s3w_msg[48];
+#define S3F_BLOQUE       1024U                       /* lo que lleva cada 'z': el firmware acepta 2148 y su bufer de la UART es de 2148; con 1 KB hay margen */
+#define S3F_MIN          0x10000U
+#define S3F_MAX          0x002BF000U                 /* partitions_s3.csv: app0 y app1 de 0x2C0000, menos los 4 KB que reserva el firmware */
 
 /* ---- utilidades (sin newlib: memcpy de newlib y memoria strongly-ordered no se llevan) ---------------------------- */
 static u32 slen(const char *s) { u32 n = 0; while (s[n]) n++; return n; }
@@ -890,6 +910,33 @@ mal:
     log_str("ota: linea perfil= mal escrita, se salta\n");
 }
 
+/* "<tipo> <version> <fichero> <tamano> <sha256>" de la linea s3=; mal escrita se salta (no puede dejar sin actualizar el sistema) */
+static void s3_linea(const char *s)
+{
+    u32 n;
+    for (n = 0; n < sizeof mf.s3.tipo - 1U && nombre_car(*s); ) mf.s3.tipo[n++] = *s++;
+    if (!n || *s++ != ' ') goto mal;
+    mf.s3.tipo[n] = 0;
+    for (n = 0; n < sizeof mf.s3.version - 1U && nombre_car(*s); ) mf.s3.version[n++] = *s++;
+    if (!n || *s++ != ' ') goto mal;
+    mf.s3.version[n] = 0;
+    for (n = 0; n < sizeof mf.s3.fichero - 1U && nombre_car(*s); ) mf.s3.fichero[n++] = *s++;
+    if (!n || *s++ != ' ') goto mal;
+    mf.s3.fichero[n] = 0;
+    if (*s < '0' || *s > '9') goto mal;
+    mf.s3.tamano = a_num(s);
+    while (*s >= '0' && *s <= '9') s++;
+    if (*s++ != ' ' || !hex_a_bytes(s, mf.s3.sha, 32)) goto mal;
+    s += 64;
+    if (*s && *s != '\n' && *s != '\r') goto mal;
+    if (mf.s3.tamano < S3F_MIN || mf.s3.tamano > S3F_MAX) goto mal;
+    mf.s3.hay = 1;
+    return;
+mal:
+    mf.s3.hay = 0;
+    log_str("ota: linea s3= mal escrita, se salta\n");
+}
+
 static const char *manif_leer(u32 n)                  /* 0 = bien; si no, el motivo */
 {
     char *t = W->manif, v[160];
@@ -905,7 +952,7 @@ static const char *manif_leer(u32 n)                  /* 0 = bien; si no, el mot
     mf.serie = a_num(v);
     if (!campo(t, fin, "fecha", mf.fecha, sizeof mf.fecha)) mf.fecha[0] = 0;
     mf.beta = (u8)(campo(t, fin, "canal", v, sizeof v) && pfx(v, "beta"));
-    mf.nn = 0; mf.nimg = 0; mf.sel = 0; mf.np = 0;
+    mf.nn = 0; mf.nimg = 0; mf.sel = 0; mf.np = 0; mf.s3.hay = 0;
     for (i = 0; i < fin; ) {                         /* notas= (hasta 3) e imagen=<variante> <fichero> <tamano> <sha256> */
         const char *l = t + i;
         u32 k = 0;
@@ -934,6 +981,7 @@ static const char *manif_leer(u32 n)                  /* 0 = bien; si no, el mot
             if (pfx(mf.img[mf.nimg].var, var_act) && !mf.img[mf.nimg].var[slen(var_act)]) mf.sel = mf.nimg;   /* la de la placa */
             mf.nimg++;
         } else if (pfx(l, "perfil=")) perfil_nuevo(l + 7);
+        else if (pfx(l, "s3=")) s3_linea(l + 3);
         while (i < fin && t[i] != '\n') i++;
         i++;
     }
@@ -1166,6 +1214,7 @@ static u32 t_busca;                                  /* cuando empezo la busqued
 
 static void buscar(void)
 {
+    s3w_res = 0;                                     /* lo de la ultima actualizacion de la S3 ya no viene a cuento */
     t_busca = sys_now();
     scpy(url_base, beta_pide ? OTA_URL_BETA : OTA_URL, sizeof url_base);
     scpy(servidor, beta_pide ? "msx.barcelona · beta" : "msx.barcelona", sizeof servidor);
@@ -1561,8 +1610,134 @@ static void a_lee_poll(void)                          /* trozos de 32 KB: los qu
     } while (sys_now() - t < 3U);
 }
 
+/* ---- el firmware de la S3 (18/12/2026) --------------------------------------------------------------------------------------- */
+static void s3w_fin(u8 res, const char *texto)
+{
+    if (h.s3c) h_soltar();
+    h.st = H_LIBRE;
+    if (s3_tomada()) s3_suelta();
+    via_s3 = 0;
+    s3w = S3F_REPOSO; s3w_res = res;
+    scpy(s3w_msg, texto, sizeof s3w_msg);
+    log_str("ota: S3: "); log_str(texto); log_str("\n");
+    sucio = 1;
+}
+
+static void s3w_empieza(void)
+{
+    s3_toma();                                       /* el MSX se queda sin WiFi mientras dure (como en una busqueda por la S3) */
+    s3w = S3F_TOMA; s3w_res = 0; s3w_msg[0] = 0; s3w_pos = 0; s3w_t0 = s3w_t = sys_now(); sucio = 1;
+    log_str("ota: S3: actualizar a "); log_str(mf.s3.version); log_str("\n");
+}
+
+static int s3w_version(char *d, u32 cap)              /* 'v': 1 y la version; 0 si no contesta (un firmware de antes no la sabe) */
+{
+    u32 i;
+    if (s3_orden_sin_tam('v', 600U) != 1 || s3r.err != 0U || !s3r.n) { d[0] = 0; return 0; }
+    for (i = 0; i < s3r.n && i + 1U < cap && s3r.d[i]; i++) d[i] = (char)s3r.d[i];
+    d[i] = 0;
+    return 1;
+}
+
+static void s3w_mira(void)                            /* el tipo y la version de la S3; si hace falta, a bajar el .bin */
+{
+    char u[512], *p;
+    u32 i;
+    if (s3_orden_sin_tam('b', 1000U) != 1 || s3r.err != 0U) { s3w_fin(2, T("La S3 no contesta", "The S3 does not answer")); return; }
+    for (i = 0; i < s3r.n && s3r.d[i] && mf.s3.tipo[i] == (char)s3r.d[i]; i++) { }
+    if (mf.s3.tipo[i] || (i < s3r.n && s3r.d[i])) { s3w_fin(2, T("La S3 no es la de esta placa", "Not this board's S3")); return; }
+    if (!s3w_version(s3w_tenia, sizeof s3w_tenia)) {   /* un firmware de antes de 'v': su tabla de particiones (la de las C6) tiene un solo
+                                                        * hueco de aplicacion y Update no tiene donde escribir. Una vez por USB-C (README) */
+        s3w_fin(2, T("Graba la S3 una vez por USB", "Flash the S3 once over USB")); return;
+    }
+    log_str("ota: S3: tiene "); log_str(s3w_tenia); log_str("\n");
+    if (igual(s3w_tenia, mf.s3.version) && !s3w_armada) {
+        s3w_armada = 1;
+        s3w_fin(3, T("S3 al día. E otra vez: reinstalar", "S3 up to date. E again: reinstall"));
+        return;
+    }
+    s3w_armada = 0;
+    via_s3 = (u8)!esp_net_ok();                      /* sin cable, el .bin baja por la propia S3 (ya es nuestra) */
+    p = put_s(u, url_base); put_s(p, mf.s3.fichero);
+    mbedtls_sha256_init(&W->sha);
+    mbedtls_sha256_starts(&W->sha, 0);
+    s3w = S3F_BAJA; s3w_t = sys_now();
+    if (!h_get(u, IMG, mf.s3.tamano, 1)) s3w_fin(2, error_usuario(h.err));
+}
+
+static void s3w_bajado(void)                          /* comprobar el .bin y empezar la actualizacion por serie de la S3 */
+{
+    u8 hash[32], z[12];
+    u32 i;
+    mbedtls_sha256_finish(&W->sha, hash);
+    mbedtls_sha256_free(&W->sha);
+    if (h.s3c) h_soltar();                           /* la conexion TCP de la S3 ya no hace falta */
+    h.st = H_LIBRE;
+    if (h.got != mf.s3.tamano) { s3w_fin(2, error_usuario("tamano distinto")); return; }
+    for (i = 0; i < 32U; i++) if (hash[i] != mf.s3.sha[i]) { s3w_fin(2, error_usuario("SHA-256 distinto")); return; }
+    if (IMG[0] != 0xE9U) { s3w_fin(2, error_usuario("no es un BOOT.bin")); return; }   /* toda imagen de app del ESP32 empieza por E9 */
+    log_str("ota: S3: bajado en "); log_dec(sys_now() - s3w_t); log_str(" ms, SHA bien\n");
+    if (s3_rapida('B', (const u8 *)mf.s3.tipo, slen(mf.s3.tipo) + 1U, 1, 1000U) != 0) {   /* el tipo con su 0: lo compara con strcmp */
+        s3w_fin(2, T("La S3 no acepta el firmware", "The S3 refuses the firmware")); return;
+    }
+    for (i = 0; i < 12U; i++) z[i] = 0;
+    wr32(z, mf.s3.tamano);                           /* 8 bytes de tamano (LE) y 4 que no se usan */
+    if (s3_rapida('Z', z, 12U, 1, 15000U) != 0) { s3w_fin(2, T("La S3 no acepta el firmware", "The S3 refuses the firmware")); return; }
+    s3w = S3F_ENVIA; s3w_pos = 0; s3w_t = sys_now(); sucio = 1;
+}
+
+static void s3w_envia(void)                           /* unos bloques por vuelta, para que el bucle siga atendiendo lo demas */
+{
+    u32 t = sys_now();
+    do {
+        u32 k = mf.s3.tamano - s3w_pos;
+        if (k > S3F_BLOQUE) k = S3F_BLOQUE;
+        if (!k) break;
+        if (s3_rapida('z', IMG + s3w_pos, k, 1, 5000U) != 0) {   /* la S3 sigue con su firmware de antes (Update sin terminar) */
+            s3w_fin(2, T("Envío a la S3 cortado", "Sending to the S3 failed")); return;
+        }
+        s3w_pos += k;
+    } while (sys_now() - t < 30U);
+    sucio = 1;
+    if (s3w_pos < mf.s3.tamano) return;
+    log_str("ota: S3: enviado en "); log_dec(sys_now() - s3w_t); log_str(" ms\n");
+    if (s3_rapida('E', 0, 0, 0, 20000U) != 0) { s3w_fin(2, T("La S3 rechaza la imagen", "The S3 rejects the image")); return; }
+    s3w = S3F_REINICIA; s3w_t = sys_now(); s3w_pos = 0;   /* la S3 contesta, espera 1 s y se reinicia con el nuevo (s3w_pos: la ultima pregunta) */
+}
+
+static void s3w_poll(void)
+{
+    char v[24];
+    switch (s3w) {
+        case S3F_TOMA:
+            if (s3_lista()) s3w_mira();
+            break;
+        case S3F_BAJA:
+            h_poll();
+            sucio = 1;
+            if (h.st == H_FALLO) s3w_fin(2, error_usuario(h.err));
+            else if (h.st == H_HECHO) s3w_bajado();
+            break;
+        case S3F_ENVIA:
+            s3w_envia();
+            break;
+        case S3F_REINICIA:                           /* arranca en unos 2 s; se le pregunta cada segundo desde los 3 hasta los 25 */
+            sucio = 1;
+            if (sys_now() - s3w_t < 3000U || sys_now() - s3w_pos < 1000U) break;
+            s3w_pos = sys_now();
+            if (s3w_version(v, sizeof v)) {
+                if (igual(v, mf.s3.version)) s3w_fin(1, T("S3 actualizada", "S3 updated"));
+                else s3w_fin(2, T("La S3 no ha cambiado", "The S3 did not change"));
+            } else if (sys_now() - s3w_t > 25000U) s3w_fin(2, T("La S3 no vuelve", "The S3 does not come back"));
+            break;
+        default:
+            break;
+    }
+}
+
 void ota_poll(void)
 {
+    if (s3w) s3w_poll();
     confirmar_poll();
     if (pst == 1) pdl_poll();
     if (st == O_BUSCA || st == O_MANIF) sucio = 1;   /* el icono de "buscando" gira */
@@ -1619,7 +1794,7 @@ void ota_poll(void)
     }
     /* la S3 vuelve al MSX en cuanto no hace falta, si la tomo la actualizacion (via_s3): la del escritorio del V9990
      * (v99desk.c, rama beta) la soltaba esto en la vuelta siguiente y su panel decia "S3 silent" (Z1.3b7 en placa) */
-    if (via_s3 && s3_tomada() && st != O_BUSCA && st != O_MANIF && st != O_BAJA && pst != 1) {
+    if (via_s3 && s3_tomada() && st != O_BUSCA && st != O_MANIF && st != O_BAJA && pst != 1 && !s3w) {
         if (h.s3c) h_soltar();
         s3_suelta();
         via_s3 = 0;
@@ -1640,7 +1815,14 @@ void ota_tecla(u8 u)
     int eligiendo = (st == O_HAY || st == O_AL_DIA || st == O_LISTA);
     if (u != 0x09U) f_armada = 0;
     if (u != 0x04U) a_armada = 0;
+    if (u != 0x08U) s3w_armada = 0;
     if (boot_sd) {                                   /* arrancada desde SD: aqui solo se graba la ranura A con el BOOT.bin de la TF1 */
+        if (u == 0x08U && !ocupada) {                /* E (18/12/2026): la S3 tambien desde SD. Sin manifiesto, primero se busca (ota_busca vale en SD) */
+            if (perfiles_listo() && mf.s3.hay) { msg[0] = 0; s3w_empieza(); }
+            else (void)ota_busca(0);
+            sucio = 1;
+            return;
+        }
         if (u == 0x04U && !ocupada) {
             if (st == O_SD_LISTO && !a_armada) { a_armada = 1; set_msg(T("A otra vez: graba la A", "A again: write slot A")); }
             else if (st == O_SD_LISTO) {
@@ -1659,6 +1841,9 @@ void ota_tecla(u8 u)
             if (ocupada) break;
             beta_pide ^= 1U;
             buscar();
+            break;
+        case 0x08:                                   /* E: el firmware de la S3 (18/12/2026) */
+            if (!ocupada && perfiles_listo() && mf.s3.hay) { msg[0] = 0; s3w_empieza(); }
             break;
         case 0x0C:                                   /* I: instalar */
             if (st == O_HAY && !ocupada) { msg[0] = 0; instalar(); }
@@ -1698,7 +1883,7 @@ int ota_cambio(void) { int c = sucio; sucio = 0; return c; }
  * progreso, 24-25 botones, 27 pie. Todo en las 30 columnas que se ven. */
 const char *ota_version(void) { return ver_act; }
 u32 ota_serie(void) { return serie_act; }                /* mxpf.c: un perfil solo se carga si es de esta serie */
-int ota_ocupada(void) { return st == O_BUSCA || st == O_MANIF || st == O_BAJA || st == O_GRABA || st == O_SD_LEE || pst == 1; }   /* pst == 2 (instalando en la TF1) no: mxpf_instala lo mira */
+int ota_ocupada(void) { return st == O_BUSCA || st == O_MANIF || st == O_BAJA || st == O_GRABA || st == O_SD_LEE || pst == 1 || s3w; }   /* pst == 2 (instalando en la TF1) no: mxpf_instala lo mira */
 
 /* lo que necesita la pagina Perfiles (perfiles.c) del servidor */
 int ota_srv_estado(void)
@@ -1868,10 +2053,36 @@ static int aviso_perfiles(void)                      /* perfiles de la tarjeta q
     return (st == O_LISTA || st == O_AL_DIA) && !ota_ocupada() && ota_perfiles_descargables() && ota_perfiles_viejos() > 0;
 }
 
+static int s3_ofrece(void) { return perfiles_listo() && mf.s3.hay && !ota_ocupada(); }
+
+static void estado_s3(osd_pag p)                     /* filas 20-23 mientras se actualiza la S3 */
+{
+    static const char *const es[3] = { "Bajar", "Enviar", "Reinicio" }, *const en[3] = { "Get", "Send", "Restart" };
+    static const int col[3] = { 1, 9, 18 };
+    char b[48], *q;
+    u32 i, actual = s3w <= S3F_BAJA ? 0U : s3w == S3F_ENVIA ? 1U : 2U;
+    u32 hecho = s3w == S3F_BAJA ? h.got : s3w == S3F_ENVIA ? s3w_pos : 0U;
+    osd_txt(p, 1, 19, OSD_A(PF, C_BLANCO), T("Firmware de la S3 ", "S3 firmware "));
+    osd_txt(p, 19, 19, OSD_A(PF, C_AMARILLO), mf.s3.version);
+    for (i = 0; i < 3U; i++) {
+        u8 c = i < actual ? C_VERDE : i == actual ? C_AMARILLO : C_GRIS;
+        osd_car(p, col[i], 20, OSD_A(PF, c), i < actual ? G_OK : i == actual ? G_TRI_DER : G_ARO);
+        osd_txt(p, col[i] + 1, 20, OSD_A(PF, c), osd_ingles ? en[i] : es[i]);
+    }
+    if (actual < 2U) {
+        osd_barra(p, 1, 21, 23, PF, C_VERDE, C_GRIS_OSC, hecho, mf.s3.tamano);
+        q = osd_num(b, (u32)((u64)hecho * 100U / mf.s3.tamano)); put_s(q, "%");
+        osd_txt_der(p, 29, 21, OSD_A(PF, C_BLANCO), b);
+    }
+    osd_txt(p, 1, 22, OSD_A(PF, C_GRIS_CL), T("No desconectes la S3.", "Don't unplug the S3."));
+    osd_txt(p, 1, 23, OSD_A(PF, C_GRIS), T("El MSX no tiene WiFi ahora.", "The MSX has no WiFi now."));
+}
+
 static void estado(osd_pag p)
 {
     char b[48], *q;
     u32 i;
+    if (s3w) { estado_s3(p); return; }
     static const char *const pasos_es[4] = { "Bajar", "Borrar", "Grabar", "Verif" };
     static const char *const pasos_en[4] = { "Get", "Erase", "Write", "Check" };
     switch (st) {
@@ -1946,6 +2157,10 @@ static void estado(osd_pag p)
     if (msg[0]) {                                    /* avisos que no son error (F, R en JTAG...) */
         osd_car(p, 1, 23, OSD_A(PF, C_NARANJA), G_TRI_DER);
         osd_txt(p, 3, 23, OSD_A(PF, C_NARANJA), msg);
+    } else if (s3w_res) {                            /* lo que acabo de pasar con la S3 */
+        u8 c = s3w_res == 2U ? C_ROJO : C_VERDE;
+        osd_car(p, 1, 23, OSD_A(PF, c), s3w_res == 2U ? G_NO : G_OK);
+        osd_txt(p, 3, 23, OSD_A(PF, c), s3w_msg);
     } else if (aviso_perfiles()) {                   /* cada BOOT.bin nuevo deja los perfiles de la tarjeta de la serie anterior */
         osd_car(p, 1, 23, OSD_A(PF, C_NARANJA), G_AVISO);
         osd_txt(p, 3, 23, OSD_A(PF, C_NARANJA), T("Perfiles viejos: tecla P", "Old profiles: press P"));
@@ -1962,6 +2177,7 @@ static void botones(osd_pag p)
     if (boot_sd) {                                   /* arrancada desde SD: leer el BOOT.bin y grabar la ranura A */
         osd_boton(p, 1, 24, PF, C_AMARILLO, "A", st == O_SD_LISTO ? T("Grabar la A", "Write slot A") : T("Leer BOOT.bin", "Read BOOT.bin"));
         osd_boton(p, 1, 25, PF, C_GRIS_CL, "ESC", T("Volver", "Back"));
+        if (!perfiles_listo() || mf.s3.hay) osd_boton(p, 1, 26, PF, C_GRIS_CL, "E", T("WiFi S3", "WiFi S3"));   /* sin manifiesto, E busca */
         return;
     }
     if (st == O_HAY) x = osd_boton(p, x, 24, PF, C_AMARILLO, "I", T("Instalar", "Install"));
@@ -1969,7 +2185,9 @@ static void botones(osd_pag p)
     else if (st != O_HAY) x = osd_boton(p, x, 24, PF, C_AMARILLO, "U", T("Buscar", "Search"));
     x = osd_boton(p, 1, 25, PF, C_GRIS_CL, "ESC", T("Volver", "Back"));
     if (reg_ok) osd_boton(p, x, 25, PF, C_GRIS_CL, "F", T("Fábrica", "Factory"));
-    if (aviso_perfiles()) osd_boton(p, 1, 26, PF, C_AMARILLO, "P", T("Perfiles", "Profiles"));
+    x = 1;
+    if (aviso_perfiles()) x = osd_boton(p, 1, 26, PF, C_AMARILLO, "P", T("Perfiles", "Profiles"));
+    if (s3_ofrece()) osd_boton(p, x, 26, PF, C_GRIS_CL, "E", T("WiFi S3", "WiFi S3"));
 }
 
 static void pie(osd_pag p)

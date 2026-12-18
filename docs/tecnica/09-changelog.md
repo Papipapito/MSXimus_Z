@@ -3,6 +3,41 @@
 Qué trae cada versión del MSXimus Z, de la más nueva a la más antigua. Las versiones grandes salen en la
 [release de GitHub](https://github.com/Papipapito/MSXimus_Z/releases); todas, por la actualización por red (F12 → U).
 
+## Z1.5.7 (18 de diciembre de 2026): oficial y beta, serie 2026121801
+
+- **El firmware de la ESP32-S3 desde la placa**: F12 → U, tecla **E** ([capítulo 11](11-actualizacion.md), §9b). Línea `s3=` en el manifiesto. Cada S3 se graba una vez por USB-C con `tools\compilar_s3.ps1` de ESP32-for-FPGA, que le pone la tabla de particiones con dos huecos.
+- Reúne las betas Z1.5.4 (V9968 de HRA! v0.99.14), Z1.5.4a (V9990B6 de Ángel en Música y TRV) y Z1.5.6 (JOYMEGA y V9990B6 en el perfil Normal; no llegó a publicarse). **No** lleva la Z1.5.5 (VDPREG), que sigue sin publicar. Frente a la Z1.5.6 solo cambian el companion y `ota_info`.
+- La oficial es la beta con la marca de canal cambiada (`build_z157_oficial.py`). Banco `ota_host` bien, con los casos 39 a 46 nuevos. Probada en placa el 18/12 (beta). En GitHub, la release `z1.5.7`.
+
+## Z1.5.6 — 15/12/2026 · beta preparada, sin publicar · JOYMEGA en el perfil Normal
+
+Serie 2026121501, canal beta (guion `archivo/release/build_z156.py`). **Sin publicar y sin probar en placa.** Sobre la Z1.5.4 publicada (serie 2026112905): el FSBL, el pack y la tabla de ondas son los suyos byte a byte (lo comprueba el guion). Cambian el PL del estándar (`FPGA_PATCH` 6) y el companion. Los ocho perfiles van resellados, con su PL sin tocar. No lleva los arreglos de VDPREG de la Z1.5.5, preparada y sin publicar.
+
+- **JOYMEGA** (`fpga/src/msx_joymega.v`, emulación de ducasp): los mandos USB se leen como mandos de Mega Drive de 3 o 6 botones enchufados con un JOYMEGA. Tecla **J** del panel F12: MSX / JOYMEGA 3 / JOYMEGA 6; se guarda en la QSPI. Solo en el perfil Normal: en los demás la tecla cambia el ajuste pero no hace efecto hasta que se compile su PL.
+- **V9990 del estándar** con los arreglos V9990B6 de Ángel (01 a 16) y el STOP sin espera, los de Música y TRV de la Z1.5.4a.
+- **Vivado**: WNS +0,612 / WHS +0,036 ns, 47.591 LUT (89,5 %). Banco `tools/joymega_sim`: pasa.
+
+## Z1.5.4 — 29/11/2026 · beta (solo la red) · V9968 de HRA! v0.99.12 a v0.99.14
+
+Serie 2026112905, canal beta (guion `archivo/release/build_z154.py`). Publicada el 29/11/2026 en el canal beta de msx.barcelona (manifiesto de la web = local); **sin probar en placa**. Sobre la Z1.5.3 publicada (serie 2026112904): el FSBL, el companion (Hito 0), el pack y la tabla de ondas son los de la Z1.5.3 byte a byte (lo comprueba el guion). Cambia el PL del estándar, el de Música, el de TR y el de TRV (`FPGA_PATCH` 4); Dual, ZX y CPC llevan su PL de la Z1.5.3, resellado.
+
+- **Interrupción de línea (HRA! v0.99.12, `vdp_cpu_interface.v`).** Con IE1=1, una interrupción de línea (FH) pendiente ya no la borra el VSYNC antes de que la lea la CPU: se perdía la pedida en las últimas líneas visibles (190 con 192 líneas, 210 con 212). Con IE1=0 se sigue borrando, y escribir R#0/R#19 también la borra (ZANAC EX, Space Manbow). Si una interrupción llega en el mismo ciclo que la lectura de S#0/S#1 o que el ACK del puerto #4, gana la interrupción, y S#0/S#1 devuelven F/FH en ese momento.
+- **Registros al acabar un comando, como el V9958 (HRA! v0.99.13 y v0.99.14, `vdp_command.v`).**
+  - NY acaba con las líneas que faltan: 0 al acabar, o las que quedaban si un borde corta el comando.
+  - STOP deja las del comando cortado.
+  - LMCM avanza SY y NY también en el último byte.
+  - POINT deja el color también en CLR (R#44).
+  - LRMM deja SY.
+  - LFMM y LFMC dejan NY0, DY0 y DX en el carácter siguiente, para pintar un texto letra a letra.
+
+  Las reglas propias del MSXimus siguen igual: la caché interna, TR = 1 en reposo y los retoques de geo3d (`fpga/v9968/ORIGEN.txt`, 29/11).
+- **Bancos.**
+  - De HRA!: `test_vdp_line_interrupt` pasa. Su `test_vdp_command`, adaptado a la caché interna, da bien los estados finales nuevos; con el RTL viejo, mal.
+  - De la Z: `lmcm`, `cmdcache`, `cmdghost` 15/15, `geo_abort` 420/420, `geo3d_hmmv`, `svp_hra`, `port1_latch`, `vram4mb` y `manbow` pasan.
+  - `cmdghost` y `geo3d_hmmv` se han ajustado al V9958: el POINT deja su color en CLR y el HMMV acaba con NY = 0.
+- **Vivado (todo cumple).** WNS / WHS en ns: estándar +0,803 / +0,035, Música +0,651 / +0,036, TRV +0,610 / +0,036, TR +0,441 / +0,027.
+- **Programas de HRA! para la placa** (en `files/z154`, no van por la red): VDPCHK.COM (874 pruebas), VDPREG.COM (606, registros al acabar) y VDPINT.COM (interrupciones de línea).
+
 ## Z1.5.3 — 29/11/2026 · oficial y beta (la red y GitHub) · la HDMI vuelve sola al V9968; V9990 B2 a 16 bpp
 
 **Versión oficial**: publicada el 29/11/2026 en los **dos canales** de msx.barcelona y en la release de GitHub. Sustituye a la oficial **Z1.4.11** (15/11) y a la Z1.4.9 como release de GitHub: la Z1.5.0 se preparó para eso pero solo llegó a salir en el canal beta, así que esta reúne todo lo de las betas Z1.4.12 a Z1.5.3 (lo que trae frente a la Z1.4.11, en la Z1.5.0 de abajo, más las Z1.5.1 a Z1.5.3). La oficial es la beta Z1.5.3 con solo el `ota_info` cambiado (canal oficial, misma serie; guion `archivo/release/build_z153_oficial.py`, que lo comprueba partición a partición); los perfiles son los mismos ficheros. Notas, manifiestos y SHA-256 en `archivo/release/z1.5.3/`. **Tras actualizar hay que volver a bajar los perfiles** (F12 → P → S, **A**). El aviso de la Z1.5.0 para las placas con la Z1.4.11 en la ranura B vale igual para esta.

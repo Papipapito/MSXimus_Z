@@ -130,12 +130,12 @@ Hay un `BOOT.bin` por variante: lo único que cambia entre ellos es el pack de B
 
 ### De dónde sale
 
-La release `Z1.5.3` de GitHub trae los cuatro `BOOT_Z1.5.3_*.bin` listos para grabar, **MSXimusZboot** (Windows y macOS), el programa que prepara con ellos la tarjeta de instalación, y V99MODOS (`.COM` y `.ROM`, el probador de modos del V9990). El bitstream suelto y el `fsbl.elf` ya no van en la release: solo hacen falta para cargar por JTAG en desarrollo, y se compilan (o se toman de la release `Z1.4.4`; el FSBL no ha cambiado desde entonces). Los arreglos menores no llegan a GitHub: salen solo por la actualización por red. Si sale una versión posterior solo por la red, se graba la de GitHub y luego **F12 → U** la actualiza ([capítulo 12](12-actualizar.md)). Se baja el `BOOT_*.bin` de la variante elegida y ya está; en la QSPI se graba tal cual (sección 4) y para el arranque por SD se copia a la tarjeta con el nombre `BOOT.bin` (sección 5).
+La release `Z1.5.7` de GitHub trae los cuatro `BOOT_Z1.5.7_*.bin` listos para grabar, **MSXimusZboot** (Windows y macOS), el programa que prepara con ellos la tarjeta de instalación, y V99MODOS (`.COM` y `.ROM`, el probador de modos del V9990). El bitstream suelto y el `fsbl.elf` ya no van en la release: solo hacen falta para cargar por JTAG en desarrollo, y se compilan (o se toman de la release `Z1.4.4`; el FSBL no ha cambiado desde entonces). Los arreglos menores no llegan a GitHub: salen solo por la actualización por red. Si sale una versión posterior solo por la red, se graba la de GitHub y luego **F12 → U** la actualiza ([capítulo 12](12-actualizar.md)). Se baja el `BOOT_*.bin` de la variante elegida y ya está; en la QSPI se graba tal cual (sección 4) y para el arranque por SD se copia a la tarjeta con el nombre `BOOT.bin` (sección 5).
 
 Quien prefiera montarlo (con sus propias ROMs en el pack, o con un core compilado) tiene un script de bash:
 
 ```bash
-OTA_VERSION=Z1.5.3 OTA_SERIE=2026112904 fpga/zynq/arm/boot/make_boot.sh [pack.bin] [yrw801.rom]
+OTA_VERSION=Z1.5.7 OTA_SERIE=2026121801 fpga/zynq/arm/boot/make_boot.sh [pack.bin] [yrw801.rom]
 ```
 
 Busca `fpga/zynq/arm/fsbl/fsbl.elf`, `fpga/zynq/arm/companion/companion.elf` y `fpga/zynq/msximus_zynq.bit`; el pack por defecto es el de Nextor 2.1.4 en castellano y la ROM de ondas por defecto `yrw801.rom`, los dos de `packs/zynq/` del repositorio privado de BIOS `Papipapito/bios-msxnano-msximus`, que se clona como carpeta hermana de este repositorio (o donde diga la variable de entorno `MSXIMUS_BIOS_PRIV`). La ROM de ondas se copia a `arm/boot/` para el `.bif`. Llama al `bootgen` de Vivado 2019.2 y deja `BOOT.bin` en `fpga/zynq/arm/boot/`. `OTA_VERSION` y `OTA_SERIE` (un entero creciente, tipo AAAAMMDDNN) rellenan el `ota_info`; sin ellas la imagen se identifica como `dev` con serie 0. La variante y el idioma los deduce el script del propio pack. Los ficheros `.elf` y `.bit` no se versionan: salen de compilar ([capítulo 07 de la referencia técnica](../tecnica/07-construccion.md)). El `fsbl.elf` tampoco va en la release de GitHub: quien graba la QSPI lo compila (sección 4).
@@ -292,13 +292,13 @@ Cuatro hilos: tres señales y la masa. Se usa el cable SH1.0 de 12 hilos que tra
 
 Vive en su propio repositorio, [`Papipapito/ESP32-for-FPGA`](https://github.com/Papipapito/ESP32-for-FPGA) (rama `c6`) (deriva del firmware UNAPI de ducasp). Se compila y se graba siempre por línea de órdenes, con el módulo conectado por su USB-C al PC (en el PC sale como *Dispositivo serie USB*):
 
-El firmware no se publica ya compilado: se compila desde ese repositorio según su README (versión del core de Arduino, nombre de la carpeta del sketch y órdenes exactas). Con `arduino-cli`:
+El firmware no se publica ya compilado: se compila desde ese repositorio con su script `compilar_s3.ps1` (PowerShell de Windows, con el Arduino IDE y el core de ESP32 instalados; el README de ese repositorio dice versiones y librerías):
 
   ```
-  arduino-cli compile --upload -p COMx --fqbn "esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,UploadMode=default,FlashMode=qio,FlashSize=16M,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB" --build-property "compiler.cpp.extra_flags=-DESP32_S3 -DESP32_S3_LCD169" esp32
+  .\tools\compilar_s3.ps1 -Puerto COMx
   ```
 
-  El esquema de partición no es opcional: los certificados TLS viven en FFat y con otro esquema el firmware no cabe. La primera compilación construye el core de Arduino entero y tarda más de 25 minutos; las siguientes, un par. El README y `ESP32BOARDS.h` de ese repositorio tienen el detalle. Para actualizar una S3 ya montada se graba solo la app (`ESP32-UNAPI-Firmware.ino.bin`) a `0x10000`, nunca la imagen fusionada a `0x0`.
+  Hay que usar el script: pone la tabla de particiones de la S3 (`partitions_s3.csv`), con dos huecos para el firmware, y con ella las versiones siguientes las instala la propia placa desde **F12 → U, tecla E** ([capítulo 12, §11](12-actualizar.md)). La primera compilación construye el core de Arduino entero y tarda más de 25 minutos; las siguientes, un par. Vale también para una S3 ya montada: no borra la WiFi guardada ni los certificados. Nunca se graba la imagen fusionada (`merged.bin`) a `0x0`: esa sí los borra.
 
 Con el módulo cableado y con firmware, su pantalla enseña el estado (red, turbo, reloj) y la red WiFi se configura desde el MSX con la tecla **W** del menú ([capítulo 07](07-wifi-file-hunter.md)). El firmware también compila para otros módulos ESP32 (selección en `ESP32BOARDS.h`, en el repositorio del ESP), pero el soportado en esta placa es el de Waveshare.
 

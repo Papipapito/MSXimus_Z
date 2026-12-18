@@ -94,7 +94,7 @@ lappend v $fpga/src/flash_rw.v
 lappend v $fpga/src/megaram.v $fpga/src/gm2_slot1.v $fpga/src/sd_dma.sv
 lappend v $fpga/src/scc_wave2_ghdl.v $fpga/src/scc_glue.v $fpga/src/scc_wave2v.v
 lappend v $fpga/src/dbg_uart.v $fpga/src/ocm/kanji.v $fpga/src/ocm/rtc.v
-lappend v $fpga/src/psg_filter.v $fpga/src/msx_mouse.v $fpga/src/ws2812.v
+lappend v $fpga/src/psg_filter.v $fpga/src/msx_mouse.v $fpga/src/ws2812.v $fpga/src/msx_joymega.v
 foreach f {crc16.v dpram.v pinfilter.v sd_reader.sv sdcmd_ctrl.sv sdc_ioport.sv} { lappend v $fpga/src/wondertang/$f }
 foreach f [glob $fpga/tn_vdp_v3_v9958/src/hdmi/*.sv] { lappend v $f }
 foreach f [glob $fpga/v9968/*.v] { lappend v $f }
@@ -183,6 +183,8 @@ if {$perfil eq "musica"} {
 if {$perfil_real ne "zx" && $perfil_real ne "cpc" && !([info exists ::env(NO_MIDI)] && $::env(NO_MIDI) eq "1") && !($perfil_real eq "dual" && !([info exists ::env(DUAL_MIDI)] && $::env(DUAL_MIDI) eq "1"))} { set_property verilog_define [concat [get_property verilog_define [current_fileset]] MIDI_PL=1] [current_fileset]; puts "MIDI_PL: con MIDI" }
 # Dual: el perfil va al 99,95 % de slices y con el MIDI completo el colocador falla (faltan ~90 slices): solo el MC6850 (midi_if LITE). MIDI_FULL=1 en el entorno = MIDI completo (no cabe, solo para medir)
 if {$perfil_real eq "dual" && [string match "*MIDI_PL*" [get_property verilog_define [current_fileset]]] && !([info exists ::env(MIDI_FULL)] && $::env(MIDI_FULL) eq "1")} { set_property verilog_define [concat [get_property verilog_define [current_fileset]] MIDI_LITE=1] [current_fileset]; puts "MIDI_LITE: Dual, solo el MC6850" }
+# JOYMEGA (14/12/2026, fpga/src/msx_joymega.v): en todos los perfiles MSX. NO_JOYMEGA=1 en el entorno = build sin JOYMEGA (por si un perfil justo, el Dual, no cerrara)
+if {[info exists ::env(NO_JOYMEGA)] && $::env(NO_JOYMEGA) eq "1"} { set_property verilog_define [concat [get_property verilog_define [current_fileset]] NO_JOYMEGA=1] [current_fileset]; puts "NO_JOYMEGA: sin JOYMEGA" }
 # NEO16M=1 en el entorno: megaram de 16 MB y NEO-16 de 10 bits (NEO16_16M), en cualquier perfil. Solo medido, sin decidir (05/11)
 if {[info exists ::env(NEO16M)] && $::env(NEO16M) eq "1"} { set_property verilog_define [concat [get_property verilog_define [current_fileset]] NEO16_16M=1] [current_fileset]; puts "NEO16M: megaram de 16 MB" }
 # El build del Tang compila TODO como SystemVerilog (-verilog_std sysv2017) y hay

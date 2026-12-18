@@ -591,7 +591,9 @@ module T9990_TIMING (
     always_ff @(posedge CLK or negedge RESET_n) begin
         if(!RESET_n)                                                        STATUS.HI <= 0;
         else if(!CLK_MASTER_EN)                                             STATUS.HI <= 0;
-        else if((mclk_cnt == {REG.IX, 6'b000000}) && (disp_line == REG.IL)) STATUS.HI <= 1;
+        // IEHM (R#11 b7): HI en todas las lineas; si no, solo en la linea IL (manual p. 83; openMSX
+        // V9990::scheduleHscan, perLine). Visto en MSX-V9990-WonderTang 0.5 de Angel Rodriguez Prada (BSD-3).
+        else if((mclk_cnt == {REG.IX, 6'b000000}) && (REG.IEHM || disp_line == REG.IL)) STATUS.HI <= 1;
         else                                                                STATUS.HI <= 0;
     end
 

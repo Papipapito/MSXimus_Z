@@ -2,7 +2,7 @@
 
 # Documentación del MSXimus Z
 
-La documentación del **MSXimus Z**, el MSX2+ en la placa OMDAZZ **ZYNQ MINI** (XC7Z020), al día con la versión **Z1.5.3**. Describe esta placa y solo esta placa: lo que se lee aquí es lo que hace la máquina que se tiene delante.
+La documentación del **MSXimus Z**, el MSX2+ en la placa OMDAZZ **ZYNQ MINI** (XC7Z020), al día con la versión **Z1.5.7**. Describe esta placa y solo esta placa: lo que se lee aquí es lo que hace la máquina que se tiene delante.
 
 Son dos documentos distintos y se pueden leer por separado:
 

@@ -1,6 +1,6 @@
 # 10. Problemas frecuentes
 
-Por síntoma, qué mirar en el MSXimus Z (ZYNQ MINI, versión Z1.5.3). La causa probable va en primer lugar.
+Por síntoma, qué mirar en el MSXimus Z (ZYNQ MINI, versión Z1.5.7). La causa probable va en primer lugar.
 
 La placa tiene dos mundos y conviene saber en cuál está el problema: el **PS** (el ARM, que arranca desde la QSPI o desde la tarjeta de TF1 y hace de *companion*: tarjeta, USB, OSD, OLED, ajustes) y el **PL** (el MSX). Una regla rápida: si la OLED escribe y el panel de **F12** responde, el companion está vivo y el fallo está en el lado MSX; si ni la OLED ni F12 dan señales, el problema es de arranque del PS.
 
@@ -213,7 +213,7 @@ Desde el MSX, sin PC:
 
 - **Tecla T en el arranque o en el navegador**: el menú de pruebas. Dice la versión del core, el tipo de tarjeta, los bytes de configuración de los puertos 41h/42h/46h, y mide la velocidad de la tarjeta por sus cuatro rutas, el sonido del PSG y del OPLL, el Game Master 2 y el VDP.
 - **Tecla H**: la ayuda del navegador.
-- **Ajustes**: muestra la versión del sistema (con la Z1.5.3, «Z1.5.3»; con un tercer número 0, como la Z1.5.0, no se pinta el «.0»); la cabecera del panel F12 dice la versión entera.
+- **Ajustes**: muestra la versión del sistema (con la Z1.5.7, «Z1.5.7»; con un tercer número 0, como la Z1.5.0, no se pinta el «.0»); la cabecera del panel F12 dice la versión entera.
 - **F12**: el panel del companion, sobre la imagen del MSX: versión, temperatura del chip y máxima, tensiones internas, tiempo encendida, tarjeta de TF2 (MB y errores), USB (dispositivos y tipos), velocidad del Z80, SCREEN actual, chip de vídeo en la HDMI, estado de la YRW801 y la IP del cable o de la WiFi ([capítulo 09](09-video.md)); en los perfiles Turbo R dice además qué CPU manda (R800 o Z80). Congela el Z80 mientras está abierto y se ve también con el V9990 en pantalla. Con **U** pasa a la página de la actualización y con **P** a la de perfiles.
 - **La OLED de la placa** (J4): lo esencial en ocho líneas, sin parar nada y también con el HDMI en el V9990: versión, temperatura, MB de la tarjeta, contadores USB (t/r/m), IP, chip de vídeo (o `YRW801 NO VALIDA`), tiempo encendido y CPU a 3,58 o 5,37 MHz.
 - **Los LEDs del PL**: el conectado a W13 parpadea lento a 3,58 MHz y rápido con el turbo (es el "estoy vivo" del core); el de V12 se enciende con la actividad de la tarjeta. Los otros dos siguen los disparos del mando 1.

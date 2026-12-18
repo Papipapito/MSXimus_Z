@@ -155,7 +155,10 @@ static void perfil_a_bytes(u8 *b)                    /* [16..31] del bloque que 
  * xor 0x3C. Un bloque viejo lleva 0xFF, 0xFF ahi: no cuadra y queda 16:9. Va al PL en MBOX+0x2C bit 4 (top_zynq.v). */
 #define MBOX_VID         (*(volatile u32 *)0x1FF0002CU)
 static u8 vid_flags;
-static void vid_aplica(void) { MBOX_VID = (MBOX_VID & ~0x10U) | ((vid_flags & 1U) ? 0x10U : 0U); __asm__ volatile ("dsb" ::: "memory"); }
+/* 14/12/2026: [14] bits 3:2 = JOYMEGA (0 joystick MSX, 1 JOYMEGA 3 botones, 2 JOYMEGA 6 botones) -> MBOX+0x2C bits 25:24 (top_zynq.v jm_mode).
+ * Los bits 16-20 de +0x2C son de los perfiles ZX y CPC (zx.c, cpc.c): por eso el JOYMEGA va en 25:24. */
+static u32 jm_de_flags(void) { u32 m = ((u32)vid_flags >> 2) & 3U; return m > 2U ? 0U : m; }
+static void vid_aplica(void) { MBOX_VID = (MBOX_VID & ~0x03000010U) | ((vid_flags & 1U) ? 0x10U : 0U) | (jm_de_flags() << 24); __asm__ volatile ("dsb" ::: "memory"); }
 int cfg_video43(void) { return vid_flags & 1U; }
 static u8 mix_sum(const u8 *b) { return (u8)(b[9] ^ b[10] ^ b[11] ^ b[12] ^ 0xA5); }
 
@@ -265,6 +268,18 @@ void cfg_video43_cambia(void)
 /* 22/11/2026 (Z1.4.24): [14] bit 1 = cintas a 50 Hz. tape.c teclea VDP(10)=VDP(10) OR 2 (R#9 bit 1, PAL) delante de la orden de carga, y
  * los juegos europeos de cinta van a su velocidad. Panel F12, pagina de informacion, tecla H. */
 int cfg_50hz(void) { return (vid_flags >> 1) & 1U; }
+/* 14/12/2026: JOYMEGA (fpga/src/msx_joymega.v, emulacion de ducasp, github.com/ducasp). Panel F12, pagina de informacion, tecla J:
+ * joystick MSX -> JOYMEGA 3 botones -> JOYMEGA 6 botones -> joystick MSX. Vale al momento (no hace falta reiniciar). */
+int cfg_joymega(void) { return (int)jm_de_flags(); }
+void cfg_joymega_cambia(void)
+{
+    u32 m = (jm_de_flags() + 1U) % 3U;
+    static const char *const t[3] = { "cfg: mando = joystick MSX\n", "cfg: mando = JOYMEGA 3 botones\n", "cfg: mando = JOYMEGA 6 botones\n" };
+    vid_flags = (u8)((vid_flags & ~0x0CU) | (m << 2));
+    vid_aplica();
+    log_str(t[m]);
+    vid_graba();
+}
 void cfg_50hz_cambia(void)
 {
     vid_flags ^= 2U;

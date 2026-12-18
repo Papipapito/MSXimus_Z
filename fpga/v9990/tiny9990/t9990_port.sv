@@ -360,6 +360,7 @@ endinterface
  * I/O ポートモジュール
  ***************************************************************/
 module T9990_PORT (
+    input wire              HW_RESET_n,     // el reset de fuera: P#7 (SRS/MCS) no lo borra el reset por programa
     input wire              RESET_n,
     input wire              CLK,
 
@@ -976,12 +977,22 @@ module T9990_PORT (
     /***************************************************************
      * P#7 write
      ***************************************************************/
-    always_ff @(posedge CLK or negedge RESET_n) begin
-        if(!RESET_n) begin
+    // SRS = 1 deja en reset todo el chip menos P#7, hasta que se escribe SRS = 0, y no borra MCS (manual
+    // p. 76; openMSX V9990::writeIO SYSTEM_CONTROL: systemReset es un nivel y MCS sigue a val & 1). Antes
+    // P#7 iba con el reset de SRS: el reset era un pulso que ponia P#7 a 0. P#7 va con el reset de fuera y
+    // con su propia deteccion de la escritura, porque det_w esta en reset mientras SRS = 1. Como en
+    // MSX-V9990-WonderTang 0.5 de Angel Rodriguez Prada (BSD-3).
+    logic prev_csw_hw;
+    always_ff @(posedge CLK or negedge HW_RESET_n) begin
+        if(!HW_RESET_n) prev_csw_hw <= 1;
+        else            prev_csw_hw <= CSW_n;
+    end
+    always_ff @(posedge CLK or negedge HW_RESET_n) begin
+        if(!HW_RESET_n) begin
             srs_ff <= 0;
             mcs_ff <= 0;
         end
-        else if(det_w && MODE == 4'h7) begin
+        else if(prev_csw_hw && !CSW_n && MODE == 4'h7) begin
             srs_ff <= CD_IN[1];
             mcs_ff <= CD_IN[0];
         end

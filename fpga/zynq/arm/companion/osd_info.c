@@ -93,6 +93,13 @@ void osd_pagina_info(osd_pag p, const osd_info_t *d)
             x = dato(p, x, yusb, d->rat_vel == 8 ? C_BLANCO : C_AMARILLO, t);
             dato(p, x + 1, yusb, C_GRIS, T("(rueda)", "(wheel)"));
         }
+        if (d->jm && yusb < 15) {                                     /* 14/12: JOYMEGA (tecla J) */
+            static const char *const jm[3] = { "MSX", "JOYMEGA 3", "JOYMEGA 6" };
+            yusb++;
+            x = dato(p, 2, yusb, C_GRIS, T("Mandos ", "Pads "));
+            x = dato(p, x, yusb, d->jm == 1 ? C_BLANCO : C_AMARILLO, jm[d->jm - 1]);
+            dato(p, x + 1, yusb, C_GRIS, "(J)");
+        }
     } else dato(p, 2, 12, C_GRIS, T("nada conectado", "nothing connected"));
     if (d->usb_reinicios && yusb < 15) {                              /* el vigilante reinicio el USB: fila 15, si los tipos no han llegado a ella */
         osd_num(b, d->usb_reinicios);

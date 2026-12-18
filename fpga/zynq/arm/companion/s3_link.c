@@ -31,7 +31,7 @@
 extern void esp_s3_uart(int on);                /* esp_link.c: bit 4 del buzon y baud de la UART1 */
 
 s3_resp_t s3r;
-static u8  tomada, esperando, cmd_esp, r_fase, ip_ok;
+static u8  tomada, esperando, cmd_esp, r_fase, ip_ok, corta;   /* corta: respuesta rapida del firmware, CMD ERR (sin tamano) */
 static u16 r_got;
 static u32 r_plazo, t_lista;
 static u8  ip_s3[4], mascara[4];
@@ -95,7 +95,11 @@ static int alimenta(u8 b)
 {
     switch (r_fase) {
         case 0: if (b == cmd_esp) { s3r.cmd = b; r_fase = 1; } return 0;
-        case 1: hdr[0] = b; if (b > 20U) { otra_vez(1); return 0; } s3r.err = b; r_fase = 2; return 0;
+        case 1:
+            hdr[0] = b;
+            if (corta) { s3r.err = b; s3r.n = 0; r_fase = 0; return 1; }    /* SendQuickResponse: CMD ERR y nada mas */
+            if (b > 20U) { otra_vez(1); return 0; }
+            s3r.err = b; r_fase = 2; return 0;
         case 2: hdr[1] = b; s3r.n = (u16)(b << 8); r_fase = 3; return 0;
         case 3:
             hdr[2] = b; s3r.n |= b; r_got = 0;
@@ -132,17 +136,21 @@ static int lee(int bloq)
     }
 }
 
-int s3_pide(u8 cmd, const u8 *d, u32 n, u32 plazo_ms)
+/* tam: la orden lleva tamano y datos (las del UNAPI y las 'B', 'Z', 'z' del firmware); sin el, solo el byte de la orden (las rapidas:
+ * 'b', 'v', 'E'). rapida: la respuesta es CMD ERR, sin tamano ni datos (SendQuickResponse del firmware) */
+static int pide_g(u8 cmd, const u8 *d, u32 n, int tam, int rapida, u32 plazo_ms)
 {
     u8 h[3];
     if (!tomada || esperando) return 0;
     tira();
     h[0] = cmd; h[1] = (u8)(n >> 8); h[2] = (u8)n;
-    manda(h, 3);
-    if (n) manda(d, n);
-    cmd_esp = cmd; r_fase = 0; esperando = 1; r_plazo = sys_now() + plazo_ms;
+    manda(h, tam ? 3U : 1U);
+    if (tam && n) manda(d, n);
+    cmd_esp = cmd; r_fase = 0; corta = (u8)rapida; esperando = 1; r_plazo = sys_now() + plazo_ms;
     return 1;
 }
+
+int s3_pide(u8 cmd, const u8 *d, u32 n, u32 plazo_ms) { return pide_g(cmd, d, n, 1, 0, plazo_ms); }
 
 int s3_resp(void)
 {
@@ -154,15 +162,25 @@ int s3_resp(void)
     return r;
 }
 
-int s3_orden(u8 cmd, const u8 *d, u32 n, u32 plazo_ms)
+static int orden_g(u8 cmd, const u8 *d, u32 n, int tam, int rapida, u32 plazo_ms)
 {
     int r;
     esperando = 0;                              /* una pendiente sin recoger se abandona */
-    if (!s3_pide(cmd, d, n, plazo_ms)) return -1;
+    if (!pide_g(cmd, d, n, tam, rapida, plazo_ms)) return -1;
     r = lee(1);
-    esperando = 0;
+    esperando = 0; corta = 0;
     if (r < 0) { log_str("s3: sin respuesta a "); log_dec(cmd); log_str("\n"); }
     return r;
+}
+
+int s3_orden(u8 cmd, const u8 *d, u32 n, u32 plazo_ms) { return orden_g(cmd, d, n, 1, 0, plazo_ms); }
+
+/* 18/12/2026: las ordenes propias del firmware (ESP32-UNAPI-Firmware.ino) que usa la actualizacion de la S3 desde el companion */
+int s3_orden_sin_tam(u8 cmd, u32 plazo_ms) { return orden_g(cmd, 0, 0, 0, 0, plazo_ms); }
+int s3_rapida(u8 cmd, const u8 *d, u32 n, int tam, u32 plazo_ms)
+{
+    if (orden_g(cmd, d, n, tam, 1, plazo_ms) < 0) return -1;
+    return s3r.err;
 }
 
 /* ---- lo que usa la actualizacion ------------------------------------------------------------------------------------ */

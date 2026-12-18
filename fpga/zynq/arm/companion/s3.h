@@ -32,4 +32,10 @@ int  s3_tcp_manda(u8 c, const u8 *d, u32 n);    /* 1 bien, -1 mal */
 int  s3_tcp_lee(u8 c, u8 *d, u32 cap);          /* bytes (0 si aun nada), -1 la conexion ya no esta */
 int  s3_tcp_estado(u8 c);                       /* 1 abierta o con datos, 0 cerrada, -1 sin respuesta */
 void s3_tcp_cierra(u8 c);
+
+/* 18/12/2026: actualizar el firmware de la S3 (ota.c). s3_orden_sin_tam: una orden rapida ('b' tipo de placa, 'v' version) con
+ * respuesta normal (en s3r). s3_rapida: una orden cuya respuesta es solo CMD ERR ('B', 'Z', 'z' con tamano; 'E' sin el); devuelve
+ * ERR o -1 sin respuesta */
+int  s3_orden_sin_tam(u8 cmd, u32 plazo_ms);
+int  s3_rapida(u8 cmd, const u8 *d, u32 n, int tam, u32 plazo_ms);
 #endif
