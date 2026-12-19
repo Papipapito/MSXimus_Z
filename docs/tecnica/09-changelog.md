@@ -3,6 +3,33 @@
 Qué trae cada versión del MSXimus Z, de la más nueva a la más antigua. Las versiones grandes salen en la
 [release de GitHub](https://github.com/Papipapito/MSXimus_Z/releases); todas, por la actualización por red (F12 → U).
 
+## Z1.5.10 — 19/12/2026 · oficial y beta · el menú con una SD dañada
+
+Serie 2026121903 (guiones `archivo/release/build_z1510.py` y `build_z1510_oficial.py`). **Oficial desde el 19/12; en GitHub, la release `z1.5.10`.** Reúne las betas Z1.5.8 (VDPREG) y Z1.5.9 («Mi PC»), de aquí abajo; el perfil EZ80 sigue solo en el canal beta. Frente a la Z1.5.9 solo cambian el menú y `ota_info`: el FSBL, el PL, el companion, la tabla de ondas y el firmware de la S3 son los de la Z1.5.9 byte a byte; los nueve perfiles, resellados.
+
+- **Menú**: con el sector de arranque de la partición dañado (0 sectores por clúster) daba vueltas sin fin con el logo puesto; ahora sigue y dice que no puede leer la tarjeta. Visto el 19/12 en una placa por JTAG: el LBA 1 de la TF2 contenía una orden USB `USBC` de escritura. Está en todas las versiones hasta la Z1.5.9. Banco: `fpga/zynq/tb/emu_sdmala.py`.
+
+## Z1.5.9 — 19/12/2026 · beta · «Mi PC» en el File-Hunter
+
+Serie 2026121902, canal beta (guion `archivo/release/build_z159.py`). **Publicada en el canal beta el 19/12; probada en la placa, con «Mi PC» por WiFi.** Sobre la Z1.5.8: el FSBL, el PL y la tabla de ondas son los suyos byte a byte; los nueve perfiles, resellados.
+
+- **«Mi PC»**: en el File-Hunter (tecla **F**), las búsquedas que empiezan por `pc.` salen de la carpeta que comparte el programa [Net Transfer](https://github.com/antxiko/msx-net-transfer) de antxiko en el PC ([manual, capítulo 07](../manual/07-wifi-file-hunter.md)). Con WiFi la contesta la S3 (firmware **2026.12.19**, `PcWeb.cpp`); con cable, el companion (`esp_pc.c`). Implementación propia del protocolo, sin código suyo.
+- **Menú**: `pc.` manda las cuatro consultas a la conexión virtual `tsx.msximus`; `fh_linea` junta siete trozos iguales y deja 18 bytes más libres.
+- **Bancos**: `tests/pcweb_host` (companion contra el servidor de verdad), `tools/prueba_pcweb` de ESP32-for-FPGA (la S3) y `fpga/zynq/tb/emu_pcweb.py` (el menú real en un Z80): todo bien.
+
+## Z1.5.8 — 19/12/2026 · beta · VDPREG en el V9968
+
+Serie 2026121901, canal beta (guion `archivo/release/build_z158.py`). **Publicada en el canal beta el 19/12; sin probar en placa.** Lleva también el perfil EZ80 de la beta Z1.5.7, resellado con su PL sin tocar (`anade_ez80.py`; sin los arreglos de VDPREG). Sobre la Z1.5.7: el FSBL, el companion, el pack, la tabla de ondas y el firmware de la S3 son los suyos byte a byte (lo comprueba el guion).
+
+- **V9968, los dos arreglos que pide VDPREG.COM de HRA!** (los de la Z1.5.5, que no se publicó):
+  - al acabar un LMCM, TR (S#2) se queda a 0; antes se volvía a poner a 1 con CE = 0 y quien lee «si TR, S#7» se llevaba un byte de más;
+  - LFMC empieza con la cola de la CPU vacía; antes la primera fila de la letra salía con el color de tinta como patrón.
+- `FPGA_PATCH` 7. PL nuevo en el Normal, Música, TR, TRV, TRGEO3D y TRVGEO3D, todos del mismo árbol. Los cinco perfiles ganan además el **JOYMEGA** (tecla J). Dual, ZX y CPC, resellados con su PL sin tocar.
+- `TR_GEO3D=1` en el entorno (los perfiles TRGEO3D y TRVGEO3D) pasa a esta rama.
+- Simulación: el banco `test_vdpchk` de HRA! con el V9968 del Z, VDPREG entero: 68 de 610 fallaban con el PL de la Z1.5.7 y ahora 0.
+- De HRA! no se porta la v0.99.15 (espera en R#44: aquí lo resuelve la cola de la CPU) ni la v0.99.16 (refresco de la SDRAM de su cartucho).
+- **Vivado** (WNS): Normal +0,428, Música +0,596, TR +0,986, TRV +0,127, TRGEO3D +0,430 y TRVGEO3D (AltSpreadLogic_high) +0,980 ns; los seis cumplen.
+
 ## Z1.5.7 (18 de diciembre de 2026): oficial y beta, serie 2026121801
 
 - **El firmware de la ESP32-S3 desde la placa**: F12 → U, tecla **E** ([capítulo 11](11-actualizacion.md), §9b). Línea `s3=` en el manifiesto. Cada S3 se graba una vez por USB-C con `tools\compilar_s3.ps1` de ESP32-for-FPGA, que le pone la tabla de particiones con dos huecos.

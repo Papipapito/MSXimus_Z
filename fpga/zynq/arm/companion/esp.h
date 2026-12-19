@@ -106,5 +106,14 @@ u32  tsx_avail(u8 slot);
 u32  tsx_read(u8 slot, u8 *dst, u32 n);
 int  tsx_connected(u8 slot);
 int  tsx_finished(u8 slot);
+/* ---- esp_pc.c: "mi PC" (busquedas "pc." del menu; detras de la conexion virtual de esp_tsx.c) ---- */
+int  pc_is_query(const char *req);
+void pc_start(u8 slot, const char *req);
+void pc_poll(void);
+u32  pc_avail(u8 slot);
+u32  pc_read(u8 slot, u8 *dst, u32 n);
+int  pc_connected(u8 slot);
+int  pc_finished(u8 slot);
+void pc_close(u8 slot);
 void tsx_poll(void);                                     /* la descarga https de una cinta (esp_tcp_poll) */
 #endif

@@ -1,6 +1,6 @@
 # Guía rápida del MSXimus Z
 
-Cómo se usa el MSXimus Z (Z1.5.7) el primer día: qué conectar, qué se ve al encender, qué hace cada pantalla del menú y qué teclas tiene. Frases cortas y solo lo que hace falta. El detalle de cada cosa está en los capítulos del manual, enlazados en cada apartado y al final.
+Cómo se usa el MSXimus Z (Z1.5.10) el primer día: qué conectar, qué se ve al encender, qué hace cada pantalla del menú y qué teclas tiene. Frases cortas y solo lo que hace falta. El detalle de cada cosa está en los capítulos del manual, enlazados en cada apartado y al final.
 
 **¿Placa nueva, sin nada grabado?** Antes de esto va la [puesta en funcionamiento](02-instalacion.md#puesta-en-funcionamiento-paso-a-paso) del capítulo 02: lo que hace falta y cómo dejarla instalada, en unos diez minutos y sin Vivado.
 
@@ -108,7 +108,7 @@ La pantalla **Ajustes** tiene una sola página y se sale con ESC **sin guardar**
 | **Mezclador de audio** | | Abre la página del mezclador |
 | **Save & Restart** | | Guarda todo en la QSPI y reinicia el MSX |
 
-Debajo sale la versión del sistema (`Z1.5.7`), la misma de la cabecera del panel F12 y de la OLED.
+Debajo sale la versión del sistema (`Z1.5.10`), la misma de la cabecera del panel F12 y de la OLED.
 
 | Tecla | Acción |
 |---|---|
@@ -180,7 +180,7 @@ Se refresca cada segundo.
 
 | Bloque | Qué dice |
 |---|---|
-| Cabecera | `MSXimus Z` y la versión (`Z1.5.7`) |
+| Cabecera | `MSXimus Z` y la versión (`Z1.5.10`) |
 | Sistema | Temperatura del chip (verde hasta 60 °C, amarillo hasta 75, rojo más), su máximo, tensiones internas y tiempo encendido |
 | Tarjeta SD | La de TF2: tamaño en MB y errores, o `sin tarjeta` |
 | USB | Cuántos dispositivos y de qué tipo |
@@ -198,7 +198,7 @@ Se refresca cada segundo.
 | **P** | Abrir la página de perfiles |
 | **F12** | Cerrar el panel |
 
-**JOYMEGA** (tecla J): los mandos USB se ven en el MSX como mandos de Mega Drive enchufados con un JOYMEGA, el adaptador de FRS, para los juegos y programas que lo usan (HIDTEST, SofaRun, etc.). Con *JOYMEGA 6* llegan los 8 botones: A = Y del mando, B = A, C = B, X = L, Y = X, Z = R, Start = Start y Mode = Select. En reposo, B y C hacen de disparos 1 y 2, así que los juegos normales funcionan igual, pero sin el autodisparo de X e Y. De momento solo funciona en el perfil Normal. Vale para los dos puertos; en el puerto 2, un ratón USB tiene preferencia. Emulación de ducasp ([github.com/ducasp](https://github.com/ducasp)).
+**JOYMEGA** (tecla J): los mandos USB se ven en el MSX como mandos de Mega Drive enchufados con un JOYMEGA, el adaptador de FRS, para los juegos y programas que lo usan (HIDTEST, SofaRun, etc.). Con *JOYMEGA 6* llegan los 8 botones: A = Y del mando, B = A, C = B, X = L, Y = X, Z = R, Start = Start y Mode = Select. En reposo, B y C hacen de disparos 1 y 2, así que los juegos normales funcionan igual, pero sin el autodisparo de X e Y. Funciona en el perfil Normal y, desde la Z1.5.10, también en Música y en los Turbo R. Vale para los dos puertos; en el puerto 2, un ratón USB tiene preferencia. Emulación de ducasp ([github.com/ducasp](https://github.com/ducasp)).
 
 Los **perfiles** (P) cambian la placa por otra máquina: Música, Dual, Turbo R, Turbo R V9990 y, desde la Z1.4.11, **ZX Spectrum** (en la página de perfiles, *Spectrum*), que no es un MSX y tiene su propio [capítulo 13](13-perfil-zx.md); desde la Z1.4.12, también **Amstrad CPC** ([capítulo 14](14-perfil-cpc.md)). El MSX de siempre es el perfil *Normal*.
 

@@ -10,6 +10,8 @@ Este repositorio (el **MSXimus Z**) es una **obra derivada** de:
 
 Al ser derivado de código GPLv3, **este proyecto es GPLv3** y conserva los avisos de copyright y atribución de todo el código heredado. Al distribuir el bitstream o el código habrá que acompañar el fuente correspondiente. Condición heredada del V9968 de HRA!: el proyecto se puede publicar gratis y redistribuir con sus avisos, pero **no vender**.
 
+«Mi PC» (`esp_pc.c`, `pcweb_core.h`) habla el protocolo de [msx-net-transfer](https://github.com/antxiko/msx-net-transfer), de antxiko, con una implementación propia: **no lleva código suyo** (su licencia es PolyForm Noncommercial, incompatible con la GPLv3), y su programa de PC no se distribuye aquí.
+
 El código de terceros que se descarga al compilar (TinyUSB, Mbed TLS, minimp3) **no se versiona** (Munt, el emulador del MIDI interno, sí: está en `fpga/zynq/arm/core1/mt32emu/`, con su licencia): `fpga/zynq/arm/get_tinyusb.sh`, `get_mbedtls.sh` y `get_minimp3.sh` lo traen en la versión fijada.
 
 ## Vídeo

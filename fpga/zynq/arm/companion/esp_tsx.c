@@ -32,7 +32,7 @@ typedef struct TsxCatEntry TsxCatEntry;         /* tsxcat.h esta escrito en C++:
 #define DL_IDLE_MS      30000U
 
 typedef struct {
-    u8  open, answered, dl;
+    u8  open, answered, dl, pc;                 /* pc: la contesta esp_pc.c (busqueda "pc.", 19/12) */
     u32 reqlen, rsplen, rsppos, fin_ms;
     char req[TSX_REQMAX + 1];
 } tsx_vc_t;
@@ -374,6 +374,7 @@ static void answer(u8 slot)
     const char *pq = find(v->req, "char="), *pd = find(v->req, "download=");
     u32 n, k, body, ptr, hl;
     v->answered = 1; v->rsppos = 0; v->dl = 0;
+    if (pc_is_query(v->req)) { v->pc = 1; pc_start(slot, v->req); return; }
     if (pq) query_decode(pq + 5, q, sizeof q);
     if (!find(v->req, "type=tsx") || !(v->req[0] == 'G' && v->req[1] == 'E' && v->req[2] == 'T' && v->req[3] == ' ')) { v->rsplen = head(d, 404, 0); return; }
     n = search(q, hits, TSX_MAXLIST);
@@ -430,10 +431,11 @@ static void answer(u8 slot)
 /* ---- la conexion virtual vista desde esp_tcp.c ------------------------------------------------------------ */
 static int owns_dl(u8 slot) { return vc[slot].dl && dl.slot == slot && dl.state != DL_IDLE; }
 
-void tsx_open(u8 slot) { tsx_vc_t *v = &vc[slot]; v->open = 1; v->answered = 0; v->dl = 0; v->reqlen = 0; v->rsplen = 0; v->rsppos = 0; v->fin_ms = 0; v->req[0] = 0; }
+void tsx_open(u8 slot) { tsx_vc_t *v = &vc[slot]; v->open = 1; v->answered = 0; v->dl = 0; v->pc = 0; v->reqlen = 0; v->rsplen = 0; v->rsppos = 0; v->fin_ms = 0; v->req[0] = 0; }
 
 void tsx_close(u8 slot)
 {
+    if (vc[slot].pc) { pc_close(slot); vc[slot].pc = 0; }
     if (owns_dl(slot)) {
         if (dl.state < DL_DONE) dl_fail("abortada por el menu");
         dl.state = DL_IDLE;
@@ -454,6 +456,7 @@ u32 tsx_avail(u8 slot)
 {
     tsx_vc_t *v = &vc[slot];
     if (!v->open) return 0;
+    if (v->pc) return pc_avail(slot);
     return v->rsplen - v->rsppos + (owns_dl(slot) ? dl.n : 0U);
 }
 
@@ -462,6 +465,7 @@ u32 tsx_read(u8 slot, u8 *dst, u32 n)
     tsx_vc_t *v = &vc[slot];
     u32 k = v->rsplen - v->rsppos, i, got = 0;
     if (!v->open) return 0;
+    if (v->pc) return pc_read(slot, dst, n);
     if (k > n) k = n;
     for (i = 0; i < k; i++) dst[i] = rsp[slot][v->rsppos + i];
     v->rsppos += k; got = k;
@@ -479,6 +483,7 @@ int tsx_connected(u8 slot)                                         /* 0 = cerrad
     tsx_vc_t *v = &vc[slot];
     if (!v->open) return 0;
     if (!v->answered) return 1;
+    if (v->pc) return pc_connected(slot);
     if (v->rsppos < v->rsplen) return 1;
     if (!v->dl) return 0;
     if (!owns_dl(slot) || dl.state == DL_FAIL) { if (!v->fin_ms) v->fin_ms = sys_now() | 1U; return 0; }
@@ -489,5 +494,6 @@ int tsx_connected(u8 slot)                                         /* 0 = cerrad
 int tsx_finished(u8 slot)                                          /* entregada hace > 3 s: autocierre (el menu suele abortar antes) */
 {
     tsx_vc_t *v = &vc[slot];
+    if (v->open && v->pc) return pc_finished(slot);
     return v->open && v->fin_ms && (s32)(sys_now() - v->fin_ms) > 3000;
 }

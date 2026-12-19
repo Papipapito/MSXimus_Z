@@ -122,6 +122,27 @@ La carpeta `WIFI` del contenido base de la tarjeta (`base/WIFI/` del contenido d
 - `FHUNT` ocupa un solo cluster, y cada fichero gasta una entrada corta más las del nombre largo (13 caracteres por entrada, hasta 195 caracteres). Cuando no cabe, el menú da un error limpio: hacer sitio o borrar desde DOS.
 - Si se vuelve a descargar un nombre que ya existe con distinto tamaño, la cadena de clusters vieja queda huérfana; se recupera con una comprobación del sistema de ficheros desde el PC.
 
+### Los juegos de tu PC, sin sacar la tarjeta («Mi PC», desde la Z1.5.10)
+
+La misma tecla **F** baja ROMs, discos y cintas de una carpeta de tu PC. En el PC se usa [**Net Transfer**](https://github.com/antxiko/msx-net-transfer), de antxiko (Windows, macOS y Linux; gratuito para uso no comercial):
+
+1. En el PC (en la misma red que la placa), abre `nthttp-gui`, elige la carpeta y pulsa el botón de arrancar. Si Windows pregunta por el cortafuegos, dale permiso; si tiene tu red marcada como pública, marca también **Redes públicas**. Usa una carpeta **solo con juegos**: mientras el programa esté abierto, cualquiera de tu red puede ver lo que hay en ella.
+2. En el menú del MSX, **F** y escribe **`pc.`** (con el punto) para ver toda la carpeta, o `pc.zanac` para ver solo lo que lleve *zanac* en el nombre.
+3. **RETURN** lo baja a `FHUNT` y lo lanza; **D** solo lo baja.
+
+| Se escribe | Sale |
+|---|---|
+| `pc.` | Toda la carpeta (hasta 112 ficheros) |
+| `pc.zanac` | Los que llevan ese texto en el nombre |
+| `pc.ip15` | Lo mismo que `pc.`, pero diciendo cuál es el PC: la dirección acabada en 15. Solo hace falta si no lo encuentra solo |
+| `pc.ip15 zanac` | Las dos cosas |
+
+- Salen los `.rom`, `.mx1`, `.mx2`, `.dsk`, `.di1`, `.di2`, `.cas` y `.tsx` que estén **sueltos en la carpeta** (ni las subcarpetas ni los `.zip`: hay que descomprimirlos). Los `.mx1` y `.mx2` se guardan acabados en `.rom`, y los `.di1` y `.di2` en `.dsk`, para que el menú sepa lanzarlos.
+- No hace falta Internet. Si cambias un fichero en el PC y vuelves a bajarlo: si mide lo mismo que el de la tarjeta, el menú pregunta si lo sobreescribe (**S** = baja el nuevo). Si ha cambiado de tamaño, baja y lanza el nuevo sin preguntar, pero **el viejo se queda** en `FHUNT` con el mismo nombre: conviene borrarlo de vez en cuando desde DOS.
+- Con WiFi, cada fichero puede medir unos 7 MB (lo que cabe en la memoria de la S3) y hace falta su firmware **2026.12.19** o posterior: F12 → U, tecla **E** ([capítulo 12](12-actualizar.md)). Con cable, hasta lo que admite la máquina.
+- Si en la lista sale *PC no encontrado: abre Net Transfer / PC not found*, el programa no está en marcha, el cortafuegos del PC lo tapa, la WiFi de la placa es una red de invitados o el PC tiene varias redes y se anuncia por otra: en ese caso, prueba con `pc.ip` y el último número de su dirección (la enseña el programa). Pasa a menudo en un PC con WSL, máquinas virtuales o una VPN.
+- Si por WiFi sale *FH: sin resultados* con `pc.` y la carpeta tiene juegos, la S3 lleva un firmware anterior al 2026.12.19, que busca `pc.` como si fuera el nombre de una cinta: actualízala con la tecla **E**.
+
 ### Mensajes
 
 | Mensaje | Qué pasa |

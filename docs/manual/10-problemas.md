@@ -1,6 +1,6 @@
 # 10. Problemas frecuentes
 
-Por síntoma, qué mirar en el MSXimus Z (ZYNQ MINI, versión Z1.5.7). La causa probable va en primer lugar.
+Por síntoma, qué mirar en el MSXimus Z (ZYNQ MINI, versión Z1.5.10). La causa probable va en primer lugar.
 
 La placa tiene dos mundos y conviene saber en cuál está el problema: el **PS** (el ARM, que arranca desde la QSPI o desde la tarjeta de TF1 y hace de *companion*: tarjeta, USB, OSD, OLED, ajustes) y el **PL** (el MSX). Una regla rápida: si la OLED escribe y el panel de **F12** responde, el companion está vivo y el fallo está en el lado MSX; si ni la OLED ni F12 dan señales, el problema es de arranque del PS.
 
@@ -14,6 +14,7 @@ La placa tiene dos mundos y conviene saber en cuál está el problema: el **PS**
 | Pantalla negra, sin señal HDMI, pero la OLED sí escribe | El PL no se ha configurado: `BOOT.bin` mal montado (el bitstream tiene que ir justo detrás del FSBL) o el monitor no acepta la señal | Regenerar el `BOOT.bin` con `make_boot.sh`; probar otra entrada o cable |
 | Pantalla negra y la OLED también apagada | El PS no ha llegado al companion: el FSBL no encuentra sus particiones o no ha entrenado la DDR | La consola del FSBL sale por la UART1 del PS (P1, el puerto serie USB de la placa, 115200 baudios). Por JTAG, `tools/armlog.tcl` dirá "sin log del ARM" |
 | El HDMI se queda con el logo mientras el MSX ya está en el menú | Tras un apagón puede pasar: el puente de vídeo no refrescó | Pulsar cualquier tecla: se refresca. Si se repite, anotarlo |
+| Se queda en el logo, pero **F12** responde | Hasta la Z1.5.9, una tarjeta de **TF2** con el sector de arranque de la partición dañado deja el menú dando vueltas. Desde la Z1.5.10 avisa de que no puede leerla | Probar sin la tarjeta o con otra. Si era eso, sacar los ficheros en el PC y prepararla de nuevo con MSX SD Maker, **con otro lector USB**: algún lector malo graba sus propias órdenes (`USBC`) en lugar de los datos |
 | Arranca directo en DOS y no sale el menú | *Menú al arrancar* en Off | Mantener **S** durante el logo: entra en Ajustes igualmente. Marcar *Menú al arrancar* y Save & Restart |
 | Arranca pero se reinicia en bucle | Una ROM con el punto de entrada fuera del cartucho | Reset; el menú ya veta las que reconoce |
 | Sale el menú del Game Master 2 en vez del juego | El juego no es Konami pero usa el mapper Konami-SCC (Space Manbow 2) con GM2 activo | Tecla **G** en la pantalla de lanzar para ese juego |
@@ -157,6 +158,8 @@ Sin módulo y sin cable el MSX no tiene red; con cable, el companion hace de ESP
 | La actualización por WiFi (F12 → U) se corta a mitad, unas veces enseguida y otras tras un buen trozo; la LCD del módulo se apaga y vuelve a arrancar | **Le falta corriente al módulo**: al bajar, la WiFi tira picos fuertes y la S3 se reinicia (*brownout*). La caída suele llevarse también el USB de la placa (el teclado se va un momento). Visto el 10/11/2026 con la S3 colgada de la salida de 5 V de un hub USB | Alimentarla de una fuente que aguante los picos: con un cargador o el PC por su USB-C, o con 5 V directos de la placa, como los del ventilador, va bien. En el log del companion (`tools/armlog.tcl`) sale `USB: EHCI colgado` y, dos segundos después, `s3: sin respuesta a 18` y `ota: fallo: cortada` |
 | "FH: sin UNAPI" | El MSX no ve el driver: la línea del ESP hacia el PL no llega | Revisar el cruce TX/RX; `tools/tel.tcl` enseña los contadores del UART del ESP (bytes tirados y lecturas en vacío) |
 | "FH: sin red (tecla W)" | Red no configurada | Tecla W, Scan/Join |
+| `pc.` («Mi PC») acaba en "FH: sin resultados" | La S3 lleva un firmware anterior al 2026.12.19 | **F12 → U**, tecla **E** ([capítulo 07](07-wifi-file-hunter.md)) |
+| "PC no encontrado: abre Net Transfer" | El programa no está abierto, lo tapa el cortafuegos o el PC se anuncia por otra de sus redes | Abrirlo y permitirlo en el cortafuegos (también en redes públicas si Windows tiene así la tuya); buscar con `pc.ip` y el último número de la IP del PC |
 | "FH: CRC MAL" o descargas corruptas | Bytes perdidos en la FIFO del UART | Con la S3 en CAM1 no debería haberlos; si aparecen, anotar los contadores de `tel.tcl` y reportar |
 | Conectado pero nada descarga | Sin internet, o File-Hunter caído | Probar más tarde |
 | La LCD dice "Sin WiFi" | Red no configurada, o la red guardada no está al alcance | Tecla W, Scan/Join. La red y la contraseña se guardan en el módulo, no en el MSX |
@@ -213,7 +216,7 @@ Desde el MSX, sin PC:
 
 - **Tecla T en el arranque o en el navegador**: el menú de pruebas. Dice la versión del core, el tipo de tarjeta, los bytes de configuración de los puertos 41h/42h/46h, y mide la velocidad de la tarjeta por sus cuatro rutas, el sonido del PSG y del OPLL, el Game Master 2 y el VDP.
 - **Tecla H**: la ayuda del navegador.
-- **Ajustes**: muestra la versión del sistema (con la Z1.5.7, «Z1.5.7»; con un tercer número 0, como la Z1.5.0, no se pinta el «.0»); la cabecera del panel F12 dice la versión entera.
+- **Ajustes**: muestra la versión del sistema (con la Z1.5.10, «Z1.5.10»; con un tercer número 0, como la Z1.5.0, no se pinta el «.0»); la cabecera del panel F12 dice la versión entera.
 - **F12**: el panel del companion, sobre la imagen del MSX: versión, temperatura del chip y máxima, tensiones internas, tiempo encendida, tarjeta de TF2 (MB y errores), USB (dispositivos y tipos), velocidad del Z80, SCREEN actual, chip de vídeo en la HDMI, estado de la YRW801 y la IP del cable o de la WiFi ([capítulo 09](09-video.md)); en los perfiles Turbo R dice además qué CPU manda (R800 o Z80). Congela el Z80 mientras está abierto y se ve también con el V9990 en pantalla. Con **U** pasa a la página de la actualización y con **P** a la de perfiles.
 - **La OLED de la placa** (J4): lo esencial en ocho líneas, sin parar nada y también con el HDMI en el V9990: versión, temperatura, MB de la tarjeta, contadores USB (t/r/m), IP, chip de vídeo (o `YRW801 NO VALIDA`), tiempo encendido y CPU a 3,58 o 5,37 MHz.
 - **Los LEDs del PL**: el conectado a W13 parpadea lento a 3,58 MHz y rápido con el turbo (es el "estoy vivo" del core); el de V12 se enciende con la actividad de la tarjeta. Los otros dos siguen los disparos del mando 1.

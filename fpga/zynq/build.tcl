@@ -103,7 +103,8 @@ if {$perfil eq ""} {
 } elseif {$perfil eq "dual"} {
     # perfil Dual: sin geo3d
 } elseif {$perfil eq "tr" || $perfil eq "trv"} {
-    # perfil TR: sin geo3d
+    # perfil TR: sin geo3d, salvo con TR_GEO3D=1 en el entorno (11/12/2026, medida)
+    if {[info exists ::env(TR_GEO3D)] && $::env(TR_GEO3D) eq "1"} { foreach f [glob $fpga/geo3d/*.v] { lappend v $f } }
 } else {
     # perfil Musica: sin geo3d; con el YM2151 (jt51) y el SN76489 (jt89) de Jotego (GPLv3)
     foreach f [lsort [glob $fpga/jt51/*.v]] { lappend v $f }
@@ -166,6 +167,7 @@ if {$perfil eq "musica"} {
 } elseif {$perfil eq "trv"} {
     # perfil TRV (05/11/2026): el TR con V9990 y la megaram de 16 MB, sin Y8950
     set_property verilog_define {ZYNQ=1 PERFIL_TR=1 TR_V9990=1 NEO16_16M=1} [current_fileset]
+    if {[info exists ::env(TR_GEO3D)] && $::env(TR_GEO3D) eq "1"} { set_property verilog_define {ZYNQ=1 PERFIL_TR=1 TR_V9990=1 NEO16_16M=1 TR_GEO3D=1} [current_fileset]; puts "TR_GEO3D: TRV con geo3d" }
 } elseif {$perfil eq "zx"} {
     # perfil ZX (14/11/2026): el Spectrum en lugar del MSX (top_zynq_zx.v); PERFIL_ZX marca ademas el bit 4 de MBOX+0xCC (dbg_mailbox_axi.v)
     set_property verilog_define {ZYNQ=1 PERFIL_ZX=1} [current_fileset]
@@ -175,6 +177,7 @@ if {$perfil eq "musica"} {
 } elseif {$perfil eq "tr"} {
     # TR_DEBUG=1 en el entorno: trazadores, telemetria de tr_cpu y latencia de memory_axi (tools/trsnap, vdpsnap, live, medir_latencia). Sin el, la build de produccion
     if {[info exists ::env(TR_DEBUG)] && $::env(TR_DEBUG) eq "1"} { set_property verilog_define {ZYNQ=1 PERFIL_TR=1 TR_DEBUG=1} [current_fileset]; puts "TR_DEBUG: build de depuracion"
+    } elseif {[info exists ::env(TR_GEO3D)] && $::env(TR_GEO3D) eq "1"} { set_property verilog_define {ZYNQ=1 PERFIL_TR=1 TR_GEO3D=1} [current_fileset]; puts "TR_GEO3D: TR con geo3d"
     } else { set_property verilog_define {ZYNQ=1 PERFIL_TR=1} [current_fileset] }
 } else {
     set_property verilog_define {ZYNQ=1} [current_fileset]

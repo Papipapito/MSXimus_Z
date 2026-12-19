@@ -81,7 +81,7 @@ El V9968 y el V9990 salen por una sola HDMI y el panel F12 se dibuja encima de e
 
 | Bloque | Qué dice |
 |---|---|
-| Cabecera | `MSXimus Z` y la versión instalada (por ejemplo `Z1.5.7`) |
+| Cabecera | `MSXimus Z` y la versión instalada (por ejemplo `Z1.5.10`) |
 | Sistema | **Temperatura** del chip (die) y la máxima registrada, en verde por debajo de 60 °C, en amarillo hasta 75 y en rojo por encima; **tensiones** Vint, Vaux y Vbram (alimentaciones internas, leídas por el XADC del Zynq); y el tiempo **encendida** |
 | Tarjeta SD | La de TF2: tamaño en MB y, si los hay, el número de errores; o `sin tarjeta` |
 | USB | Cuántos dispositivos hay y de qué tipo (teclados, ratones, mandos, discos, hubs) |

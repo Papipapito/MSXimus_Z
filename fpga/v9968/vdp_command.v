@@ -1156,10 +1156,12 @@ module vdp_command (
 		end
 		else if( ff_start ) begin
 			//	precarga: la cola nace con el R#44 vigente como primer byte
+			//	MSXimus 1/12 (VDPREG de HRA!): en LFMC el CLR es el color de tinta, no el primer byte de la letra:
+			//	la cola nace vacia y el motor espera la primera escritura a R#44 (TR=1), como en HRA!.
 			ff_cpu_fifo[0]	<= ff_color;
-			ff_cf_wp		<= 3'd1;
+			ff_cf_wp		<= ( ff_command == c_lfmc ) ? 3'd0 : 3'd1;
 			ff_cf_rp		<= 3'd0;
-			ff_cf_cnt		<= 4'd1;
+			ff_cf_cnt		<= ( ff_command == c_lfmc ) ? 4'd0 : 4'd1;
 		end
 		else begin
 			if( w_cpu_data_push ) begin
@@ -1213,7 +1215,9 @@ module vdp_command (
 			//	lmcm で 読みだした VRAM の値を転送し終えたので、次のために転送禁止 (S#7→CPU)
 			ff_transfer_ready		<= 1'b0;
 		end
-		else if( ff_state == c_state_idle && !ff_start ) begin
+		else if( ff_state == c_state_idle && !ff_start && ff_command != c_lmcm ) begin
+			//	MSXimus 1/12 (VDPREG de HRA!): tras un LMCM el TR queda a 0 con la ultima lectura de S#7; si se
+			//	re-arma aqui, S#2 lee TR=1 y CE=0 a la vez y quien lee "si TR, S#7" se lleva un byte de mas.
 			//	_183 FIX TR-IDLE (caza Fleet 04/08): en el chip real S#2.TR lee
 			//	1 siempre que no hay transferencia CPU en curso (el reposo
 			//	clasico es S#2=0x8C, y la traza openMSX de Fleet muestra la

@@ -220,7 +220,7 @@ La pantalla **MSXimus - Ajustes** tiene estas opciones, en este orden:
 | **Mezclador de audio** | | Abre la página del mezclador (sección 5.1) |
 | **Save & Restart** | | Guardar los ajustes en la QSPI y reiniciar el MSX |
 
-Debajo se muestra *"Version FPGA (.fs):"* con la **versión del sistema** instalado (el «.fs» de la etiqueta no significa nada en la Zynq): con la Z1.5.7 la pantalla enseña «Z1.5.7» (cuando el tercer número es 0 no se pinta: una Z1.5.0 decía «Z1.5»); la cabecera del panel F12 (apartado 10) y la OLED dicen la versión entera. Hasta la Z1.4.8 enseñaba la versión del PL, la de los puertos 2Fh y 29h, que solo cambia cuando cambia el bitstream: por eso una Z1.4.4 decía «Z1.4.1». Desde la Z1.4.9 el *companion* pone ahí la versión del sistema antes de soltar el MSX.
+Debajo se muestra *"Version FPGA (.fs):"* con la **versión del sistema** instalado (el «.fs» de la etiqueta no significa nada en la Zynq): con la Z1.5.10 la pantalla enseña «Z1.5.10» (cuando el tercer número es 0 no se pinta: una Z1.5.0 decía «Z1.5»); la cabecera del panel F12 (apartado 10) y la OLED dicen la versión entera. Hasta la Z1.4.8 enseñaba la versión del PL, la de los puertos 2Fh y 29h, que solo cambia cuando cambia el bitstream: por eso una Z1.4.4 decía «Z1.4.1». Desde la Z1.4.9 el *companion* pone ahí la versión del sistema antes de soltar el MSX.
 
 En la última fila de la pantalla hay una leyenda con las teclas de Ajustes.
 

@@ -58,9 +58,9 @@ IMG_MAX = 0x7F0000                     # ranura B: 0x800000..0xFF0000 (los ultim
 # leen las dos primeras imagenes: por eso van primero) e ingles con -en (01/10/2026)
 VARIANTES = ("nextor214", "nextor3", "nextor214-en", "nextor3-en")
 # 24/11/2026 (Hito 0 del estudio de perfiles): el catalogo del servidor ya no es la tarjeta. ota.c lee hasta 24 lineas perfil=
-# (MAX_PERF), la tarjeta sigue teniendo 6 huecos (mxpf.MAX_PERF) y se publican como mucho 8: el manifiesto tiene que caber
+# (MAX_PERF), la tarjeta sigue teniendo 6 huecos (mxpf.MAX_PERF) y se publican como mucho 9: el manifiesto tiene que caber
 # holgado en el bufer de 8 KB de las placas repartidas (MANIF_MAX). Separado de mxpf.MAX_PERF a proposito.
-MAX_PERFILES = 8
+MAX_PERFILES = 9                       # 18/12/2026: 8 -> 9 por el EZ80 (el manifiesto queda en 2,2 KB; todos los companion del Hito 0 leen 24)
 # Los companion de antes del Hito 0 solo leen las 6 PRIMERAS lineas perfil= validas: si un perfil nuevo fuera entre ellas, esas
 # placas perderian un clasico sin aviso. Las lineas 1 a 6 son siempre estas, en este orden (el de los manifiestos publicados, Z1.4.23).
 ORDEN_CLASICOS = ("MUSICA", "DUAL", "TR", "TRV", "ZX", "CPC")

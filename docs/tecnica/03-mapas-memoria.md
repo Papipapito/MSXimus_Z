@@ -78,6 +78,7 @@ La RAM del Z80 se indexa con un `ram_addr` de 24 bits que `memory_axi.v` traduce
 | 0x00E10000 | 256 B | `ota_info`, la identidad de esta imagen (la carga el `BOOT.bin`) |
 | 0x01000000 | 9 MB | Zona de descarga de la actualización por red (con caché). Sin descarga en curso la usa `mxpf.c` como memoria de trabajo: contenido guardado en +0, rebote en +0x380000, tablas de zlib y SHA en +0x390000 y el `.bin` descomprimido en +0x400000 |
 | 0x02000000 | 32 MB | **Núcleo 1 (MIDI interno)**: imagen (4 MB), heap (8 MB), `_sbrk` (1 MB), ROM de Roland (8 MB, desde 0x02D00000) y bloque de comunicación (1 MB, 0x03F00000); el núcleo 1 tiene su propia MMU (capítulo 12, apartado 5.11) |
+| 0x04000000 | 16 MB | El fichero que baja «Mi PC» (`esp_pc.c`, con caché); solo mientras se descarga. Está dentro de la zona que PLAN.md J.2 proponía para la caché del CD (sin hacer): si se hace, mover una de las dos |
 | 0x08000000 | 48 MB | **SoundFont (`.sf2`) del motor General MIDI** del núcleo 1 (MIDI 2; capítulo 18, apartado 15.3): lo copia el núcleo 0 desde `/MIDI/` de la TF2 y el núcleo 1 lo lee en sitio. Entre las zonas de 0x04000000-0x06400000 (caché del CD, PLAN.md J.2) y 0x0C000000 (RAM del TR/Dual): nadie más la usa |
 | 0x1F000000 | | Imagen de disquete de prueba (la deja `boot.tcl`) |
 | 0x1F200000 | 1,44 MB | Caché del disquete USB |

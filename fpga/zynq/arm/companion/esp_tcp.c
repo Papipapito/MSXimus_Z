@@ -183,6 +183,7 @@ void esp_tcp_close_all(int only_transient)
 void esp_tcp_poll(void)
 {
     u8 i;
+    pc_poll();                                                          /* "mi PC": la peticion a Net Transfer, si la hay */
     tsx_poll();                                                         /* la descarga https de una cinta, si la hay */
     for (i = 0; i < ESP_NCONN; i++)                                     /* virtuales entregadas que el menu no cerro */
         if (esp_conn[i].type == CONN_TCP_VIRT && tsx_finished(i)) tcp_close_conn(&esp_conn[i]);

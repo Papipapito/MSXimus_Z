@@ -31,6 +31,7 @@ extern char __rw_start[];                    /* lscript.ld: fin del codigo, alin
 #define MB_MP3      0x005U                   /* 0x00500000: seccion .mp3 */
 #define MB_TLS      0x00AU                   /* 0x00A00000..0x00DFFFFF: heap de Mbed TLS (26/09), 4 MB, solo este core */
 #define MB_OTA      0x010U                   /* 0x01000000..0x018FFFFF: actualizacion por red (ota.c, 30/09), 9 MB, solo este core */
+#define MB_PC       0x040U                   /* 0x04000000..0x04FFFFFF: el fichero de "mi PC" (esp_pc.c, 19/12), 16 MB, solo este core */
 
 static u32 l1[4096] __attribute__((aligned(16384)));
 static u32 l2_code[256] __attribute__((aligned(1024)));
@@ -42,6 +43,7 @@ void mmu_init(void)
     l1[MB_MP3] = (MB_MP3 << 20) | SEC_NORMAL;
     for (u32 k = 0; k < 4U; k++) l1[MB_TLS + k] = ((MB_TLS + k) << 20) | SEC_NORMAL;
     for (u32 k = 0; k < 9U; k++) l1[MB_OTA + k] = ((MB_OTA + k) << 20) | SEC_NORMAL;
+    for (u32 k = 0; k < 16U; k++) l1[MB_PC + k] = ((MB_PC + k) << 20) | SEC_NORMAL;
     for (u32 j = 0; j < 256U; j++) {
         u32 a = (MB_CODE << 20) | (j << 12);
         l2_code[j] = a | (a < rw ? PAGE_NORMAL : PAGE_SO);

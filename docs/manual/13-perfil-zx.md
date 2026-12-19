@@ -22,7 +22,7 @@ Este capítulo cuenta cómo se usa; cómo está hecho, en el [capítulo 16 de la
 
 Hace falta la **Z1.4.11** o posterior, red (cable o WiFi), la tarjeta de TF1 preparada para perfiles, con un hueco libre ([capítulo 03](03-tarjeta-sd.md), sección 2: tiene seis), y un **teclado USB**: el panel F12, desde el que se instala, se carga y se maneja el Spectrum, solo se abre con la tecla **F12** del teclado.
 
-1. **Actualiza el sistema**: **F12 → U**, **I** y, cuando acabe, **R** ([capítulo 12](12-actualizar.md)). La cabecera del panel F12 tiene que decir `Z1.4.11` o una posterior (la vigente es la `Z1.5.7`).
+1. **Actualiza el sistema**: **F12 → U**, **I** y, cuando acabe, **R** ([capítulo 12](12-actualizar.md)). La cabecera del panel F12 tiene que decir `Z1.4.11` o una posterior (la vigente es la `Z1.5.10`).
 2. **Abre la vista del servidor** de la página de perfiles: **F12 → P → S**. Busca sola y enseña la lista de perfiles de la versión, cada uno con su estado. Recién actualizado, los que ya tenías salen con *serie* en naranja (son de la versión anterior del sistema y ya no se cargan) y el del Spectrum, que en la lista se llama *Spectrum*, con *nuevo* en cian.
 3. **Bájalos**: **A** baja todos los que faltan o están viejos, el ZX entre ellos, que es lo que hace falta tras cada actualización. Para bajar solo el ZX, **↑ ↓** hasta *Spectrum* e **Intro**.
 4. Cuando termina, **S** o **ESC** vuelven a la vista de la tarjeta, donde el perfil ya sale en la lista.

@@ -2,7 +2,7 @@
 
 <p align="center"><b>MSXimus Z — un MSX2+ completo en la OMDAZZ ZYNQ MINI (XC7Z020)</b></p>
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/versi%C3%B3n-Z1.5.7-blue">
+  <img alt="version" src="https://img.shields.io/badge/versi%C3%B3n-Z1.5.10-blue">
   <img alt="fpga" src="https://img.shields.io/badge/FPGA-Xilinx%20Zynq%20XC7Z020-green">
   <img alt="license" src="https://img.shields.io/badge/licencia-GPLv3%20%2B%20componentes%20no%20comerciales-orange">
 </p>
@@ -115,12 +115,12 @@ Toda la máquina es **un solo fichero**, un `BOOT.bin`: FSBL, bitstream, compani
 
 | Fichero | Menús | Nextor |
 |---|---|---|
-| `BOOT_Z1.5.7_nextor214.bin` | Castellano | **2** (el estable, el que quieres) |
-| `BOOT_Z1.5.7_nextor214-en.bin` | Inglés | 2 |
-| `BOOT_Z1.5.7_nextor3.bin` | Castellano | 3 |
-| `BOOT_Z1.5.7_nextor3-en.bin` | Inglés | 3 |
+| `BOOT_Z1.5.10_nextor214.bin` | Castellano | **2** (el estable, el que quieres) |
+| `BOOT_Z1.5.10_nextor214-en.bin` | Inglés | 2 |
+| `BOOT_Z1.5.10_nextor3.bin` | Castellano | 3 |
+| `BOOT_Z1.5.10_nextor3-en.bin` | Inglés | 3 |
 
-Son las imágenes de la **Z1.5.7**, la versión vigente: la misma que da la actualización por red (F12 → U), en el canal oficial y en el beta.
+Son las imágenes de la **Z1.5.10**, la versión vigente: la misma que da la actualización por red (F12 → U), en el canal oficial y en el beta.
 
 Los perfiles **Música**, **Dual**, **Turbo R**, **Turbo R V9990**, **ZX Spectrum** y **Amstrad CPC** se bajan desde la placa: F12 → P → S.
 
@@ -171,7 +171,7 @@ La otra forma de grabar la imagen de fábrica, y la única con un `BOOT.bin` ant
 3. Desde `fpga/zynq`:
 
    ```
-   vivado -mode batch -source tools/qspi_program.tcl -tclargs program w25q128fv-qspi-x4-single BOOT_Z1.5.7_nextor214.bin
+   vivado -mode batch -source tools/qspi_program.tcl -tclargs program w25q128fv-qspi-x4-single BOOT_Z1.5.10_nextor214.bin
    ```
 
    Borra, graba y verifica, y acaba con `PROGRAM_OK`.
@@ -208,7 +208,7 @@ Todo lo demás, en [`docs/manual/12-actualizar.md`](docs/manual/12-actualizar.md
 **F12** congela el MSX y dibuja el panel sobre la imagen, en el idioma del menú. F12 otra vez y el juego sigue exactamente donde estaba.
 
 ```
-  MSXimus Z                          Z1.5.7
+  MSXimus Z                          Z1.5.10
   Sistema
     Temperatura    52,3°C  máx 55
     Tensiones (V)  1,00 · 1,80 · 1,00
@@ -266,7 +266,7 @@ fpga/zynq/arm/get_tinyusb.sh        # una vez (también get_minimp3.sh y get_mbe
 fpga/zynq/arm/companion/build.sh
 fpga/zynq/arm/fsbl/build.sh
 # 3. El pack de BIOS y las ondas, sacados de un BOOT.bin de la release
-python fpga/zynq/arm/boot/extraer_de_boot.py BOOT_Z1.5.7_nextor214-en.bin /tmp/publicado
+python fpga/zynq/arm/boot/extraer_de_boot.py BOOT_Z1.5.10_nextor214-en.bin /tmp/publicado
 # 4. Tu BOOT.bin                    -> fpga/zynq/arm/boot/BOOT.bin
 OTA_VERSION=dev fpga/zynq/arm/boot/make_boot.sh /tmp/publicado/pack.bin /tmp/publicado/yrw801.rom
 ```
@@ -277,7 +277,7 @@ La YRW801 (la tabla de ondas del OPL4, 2 MB) se puede sustituir por un fichero d
 
 ## Estado
 
-**La Z1.5.7 es la versión vigente** (18/12/2026): la de la release de GitHub y la de la actualización por red (msx.barcelona), en los canales oficial y beta. Frente a la Z1.5.3 trae el firmware de la ESP32-S3 desde la placa, el JOYMEGA, el V9968 de HRA! v0.99.14, los arreglos de Angel Rodríguez Prada en el V9990 y los perfiles Turbo R con geo3d. La placa se instala desde la propia microSD, sin Vivado (la tarjeta la prepara MSXimusZboot), y con F12 → U se pone y se sigue al día. Ajustes, la cabecera del panel F12 y la OLED enseñan la versión del sistema.
+**La Z1.5.10 es la versión vigente** (19/12/2026): la de la release de GitHub y la de la actualización por red (msx.barcelona), en los canales oficial y beta (la beta añade el perfil EZ80, en pruebas). Frente a la Z1.5.7 trae «Mi PC» (los juegos de una carpeta del PC, sin sacar la tarjeta), los arreglos del V9968 que pide VDPREG de HRA! y el JOYMEGA en los perfiles Música y Turbo R. La placa se instala desde la propia microSD, sin Vivado (la tarjeta la prepara MSXimusZboot), y con F12 → U se pone y se sigue al día. Ajustes, la cabecera del panel F12 y la OLED enseñan la versión del sistema.
 
 ## Documentación
 
@@ -306,6 +306,7 @@ docs/                 Manual de usuario y referencia técnica
 
 ## Últimas versiones
 
+- **Z1.5.10** (19/12, en GitHub y por la red, canales oficial y beta): **«Mi PC»**: la tecla **F** con `pc.` baja y lanza los juegos de una carpeta del PC, sin sacar la tarjeta ([capítulo 07](docs/manual/07-wifi-file-hunter.md)); usa el programa Net Transfer de antxiko y, por WiFi, el firmware 2026.12.19 de la S3 (F12 → U, tecla **E**). **V9968**: los dos arreglos que pide VDPREG de HRA! (LMCM y LFMC). **JOYMEGA** también en los perfiles Música y Turbo R. El menú avisa, en vez de quedarse en el logo, si la tarjeta tiene dañado el sector de arranque. Tras actualizar, vuelve a bajar los perfiles (F12 → P → S). [Changelog](docs/tecnica/09-changelog.md).
 - **Z1.5.7** (18/12, en GitHub y por la red, canales oficial y beta): la WiFi se actualiza desde la placa: F12 → U, tecla **E**, instala el firmware de la **ESP32-S3** (cada S3 se graba antes una vez por USB-C: [capítulo 12, §11](docs/manual/12-actualizar.md)). **JOYMEGA**: los mandos USB como mandos de Mega Drive de 3 o 6 botones (tecla **J** del panel F12, en el perfil Normal), emulación de ducasp. **V9968** al día con HRA! v0.99.14. **V9990**: los arreglos de [MSX-V9990-WonderTang](UPSTREAM.md), de Angel Rodríguez Prada. Perfiles **Turbo R y Turbo R V9990 con geo3d**. Tras actualizar, vuelve a bajar los perfiles (F12 → P → S). [Changelog](docs/tecnica/09-changelog.md).
 - **Z1.5.3** (29/11, en GitHub y por la red, canales oficial y beta): la Z1.5.0 más las betas Z1.5.1 a Z1.5.3. **V9990**: el modo B6 (640 × 480) por la HDMI; el color 0 a 2 y 4 bpp ya no sale con el color del modo anterior; B2 a 16 bpp sin palabras repetidas; al acabar un programa V9990 la HDMI vuelve sola al V9968 (sin pulsar Pausa). **V99MODOS** (`.COM` y `.ROM`, en la release): recorre los 29 modos del V9990. Todo lo que trajo la Z1.5.0 llega con esta al canal oficial y a GitHub. Tras actualizar, vuelve a bajar los perfiles (F12 → P → S). [Changelog](docs/tecnica/09-changelog.md).
 - **Z1.5.0** (25/11, solo el canal beta): reúne las betas Z1.4.12 a Z1.4.27. **MIDI interno**: el MSX ve las interfaces MIDI del Music Module y la MSX-MIDI, y suena un MT-32 / CM-32L (Munt, con las ROM de Roland), un General MIDI (un SoundFont) o el OPL4, sin hardware externo; el **MIDI-PAC** convierte la música FM a MIDI; página MIDI en el panel F12 (M). **Perfil Amstrad CPC 6128** (discos `.DSK` y cintas `.CDT`; sin probar en placa). **V9968** al día con HRA! v0.99.10 y **VRAM de 4 MB**. **Cintas**: carga rápida (RETURN; SHIFT + RETURN a velocidad normal) y juegos de varias caras (multicarga, lista de caras en F12). *Rescate Atlántida* sin rayas y *North & South* carga desde la cinta. File-Hunter: **D** solo baja. Ratón USB con rueda. **Perfiles**: con la tarjeta llena se puede actualizar un perfil o cambiarlo por otro, y la lista del servidor se desplaza. Tras actualizar, vuelve a bajar los perfiles (F12 → P → S). [Changelog](docs/tecnica/09-changelog.md).
@@ -358,6 +359,7 @@ Los packs de BIOS y las imágenes `BOOT.bin` llevan las ROMs de sistema del MSX,
 
 ### La placa, la red y las herramientas
 
+- **[antxiko](https://github.com/antxiko/msx-net-transfer)** — Net Transfer, el programa de PC (y su protocolo) que usa «Mi PC» en el File-Hunter.
 - **[ducasp](https://github.com/ducasp)** — el firmware UNAPI del ESP y su protocolo, y la emulación del JOYMEGA (BSD-3).
 - **[TinyUSB](https://github.com/hathach/tinyusb)**, **lwIP** y **Mbed TLS** — el USB host, la pila de red y el TLS del companion.
 - **[nand2mario](https://github.com/nand2mario)** — `usb_hid_host` y la plantilla de vídeo 720p.
