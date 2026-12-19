@@ -57,6 +57,8 @@ The MSXimus Z boots into the **Normal** profile (*Standard* in the English menus
 | **ZX Spectrum** | `ZX` | A 48K / 128K Spectrum ([chapter 13](docs/manual/13-perfil-zx.md), in Spanish) | `.TAP` and `.TZX` tapes, AY chip and Kempston joystick | Everything MSX |
 | **Amstrad CPC** | `CPC` | A CPC 6128 ([chapter 14](docs/manual/14-perfil-cpc.md), in Spanish). *Not tested on the board* | `.DSK` disks, `.CDT` tapes and two joysticks | Everything MSX |
 
+> **The Dual profile is frozen.** It stays as it is: you can still download and use it, but it will get no new features or fixes.
+
 The five MSX profiles, piece by piece:
 
 | | Standard | Music | Dual | Turbo R | Turbo R V9990 |

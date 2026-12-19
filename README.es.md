@@ -57,6 +57,8 @@ El MSXimus Z arranca con el perfil **Normal**. Los otros seis convierten la plac
 | **ZX Spectrum** | `ZX` | Un Spectrum 48K / 128K ([capítulo 13](docs/manual/13-perfil-zx.md)) | Cintas `.TAP` y `.TZX`, chip AY y mando Kempston | Todo lo del MSX |
 | **Amstrad CPC** | `CPC` | Un CPC 6128 ([capítulo 14](docs/manual/14-perfil-cpc.md)). *Sin probar en placa* | Discos `.DSK`, cintas `.CDT` y dos mandos | Todo lo del MSX |
 
+> **El perfil Dual está congelado.** Se queda como está: se puede seguir bajando y usando, pero no recibirá funciones ni arreglos nuevos.
+
 Los cinco perfiles MSX, pieza a pieza:
 
 | | Normal | Música | Dual | Turbo R | Turbo R V9990 |
